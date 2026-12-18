@@ -115,9 +115,10 @@ gain is still large: there is no instant 45° kink.
 
 ### 3.2 Fitting
 
-- **Plan view.** Unchanged for flat rails. In the first milestone, ascending rails are fitted as
-  **tight** (tolerance 0.005), so the curve stays on their axis. Ramps are straight anyway, and
-  this keeps run ends and ramp entries on the vanilla line.
+- **Plan view.** Unchanged for flat rails. Ascending rails are first fitted as **tight**
+  (tolerance 0.005), so the curve stays on their axis and run ends and ramp entries stay on the
+  vanilla line. S9 then lifts that rule so diagonal climbs and spirals become one 3D curve. Both
+  are in the first release (D2).
 - **Height profile.** A separate 1D Whittaker smoothing of vanilla height against **plan arc
   length**, with asymmetric per-sample bounds:
   - lower = the floor of the rail block that owns the sample (dip ≤ 1/16 on flat rails, more
@@ -338,19 +339,22 @@ set: 1.20.1 Forge, 1.21.1 Fabric/NeoForge, 1.21.5+ Fabric, 1.21.11 (gizmos) and 
 client windows: ask first. Then `prodtest --all` as the release gate, and `server-only` on 26.2
 Fabric with a vanilla client.
 
-### S9 — Milestone 2: ramps inside plan curves
+### S9 — Ramps inside plan curves: diagonal climbs and spirals
 
-Needs S8, and is optional. Release M1 first if it holds up.
+Needs S8. Part of the first release (D2): diagonal climbs and spirals are what players build
+first.
 
 - Drop the "ascending rails are tight" rule, so a diagonal climb (ramp, corner, ramp, corner …)
   becomes one smooth 3D curve, and a helix becomes a spiral.
 - This needs `Clearance` to test the swept cart volume at the curve's height, because the curve
   cuts across inner corner columns at mid-height, where the next step's support blocks are.
 - Fixtures: diagonal climb, helix with y-aware projection, S-curve with a ramp in the middle.
+- Tested with the testkit: `core`, `selftest all`, `visual` (ask first) and `prodtest`, the
+  same gates as S8.
 
 ### S10 — Docs and release
 
-Needs S8 (and S9 if included).
+Needs S9.
 
 - README, both store descriptions (drop "Flat track only"), CHANGELOG, and the scope paragraph in
   `CLAUDE.md`.
@@ -372,18 +376,17 @@ Needs S8 (and S9 if included).
   - if speed parity can't be met, keep vanilla's exact height profile on ramps (no vertical
     rounding) and smooth only the plan view across them.
 
-## 6. Decisions for the owner
+## 6. Decisions (owner)
 
-- **D1 — Toggle.** Should a server config key turn slope smoothing off, so runs stop at slopes as
-  today? Recommended: yes, default on. It is a cheap escape hatch if a coaster misbehaves. The
-  tool preview reads it from the server's snapshot so the preview matches.
-- **D2 — Scope of the first release.** M1 (straight ramps, coasters built from ramps and flat
-  curves) alone, or M1 + M2 (diagonal climbs, helices)? Recommended: M1 first.
-- **D3 — Existing runs.** Runs next to a ramp stay as they are after the update. Re-smoothing
-  them (revert, then click again) extends them over the slope. Recommended: no automatic
-  migration, with a line in the release notes.
-- **D4 — Protocol.** Bump the network protocol, so old clients are refused with "update
-  SlashRails". Recommended: yes. The alternative is silently drawing wrong curves.
+- **D1 — Toggle: yes, on by default.** A server config key turns slope smoothing off, so runs
+  stop at slopes as in 0.3.x. The tool preview reads it from the server's snapshot so the
+  preview matches. Set up in S3 (detection) and S4 (snapshot).
+- **D2 — Scope: straight ramps, diagonal climbs and spirals, all in the first release.** S9 is
+  required, not optional. Players are expected to ask for climbs and spirals right away.
+- **D3 — Existing runs: no migration.** Runs next to a ramp stay as they are after the update.
+  Re-smoothing them (revert, then click again) extends them over the slope. A line in the release
+  notes says so.
+- **D4 — Protocol: bump it.** Old clients are refused with "update SlashRails" (S4).
 
 ## 7. Not in this plan
 
