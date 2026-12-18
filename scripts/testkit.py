@@ -847,7 +847,10 @@ def v_clean() -> int:
         targets += list(RUNS.iterdir())
     freed = 0
     for t in targets:
-        if t.exists():
+        if t.is_file():
+            freed += t.stat().st_size
+            t.unlink()
+        elif t.exists():
             freed += dir_size(t)
             shutil.rmtree(t, ignore_errors=True)
     log(f"removed {len(targets)} folders, freed {freed / 2**30:.2f} GB "
