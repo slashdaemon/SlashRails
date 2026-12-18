@@ -96,6 +96,14 @@ serves NeoForge 1.20.1 — do not bump it.
 
 ## Build / test
 
+**Run builds and tests through the `slashrails-testkit` skill** (`py -3 scripts/testkit.py <verb>`,
+source in `testkit/`), never on this PC. It ships the working tree to a fleet node (default mbp),
+takes the node's lease, and runs the commands and scripts below there with the right JDKs. Verbs:
+`core`, `golden check`, `build`, `selftest`, `visual --yes`, `persist`, `mp --yes`, `prodtest`,
+`server-only`, `decompile`, `clean`. `core/src/test/resources/golden/flat-0.3.1.txt` pins every flat
+fixture's curve to 0.3.1, bit for bit (`GoldenCurves`). The rest of this section describes what the
+testkit runs.
+
 JDK 21 (Prism `java-runtime-delta`, see `Projects/CLAUDE.md`). Bands for 1.20.1–1.20.4 compile to
 Java 17 (`java_version=17`: those Minecraft versions ship Java 17). The 26.x nested builds need JDK 25
 (`java-runtime-epsilon`, or set `JAVA25_HOME`). NeoForge 1.20.6/1.21.3 need one online resolve per

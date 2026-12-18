@@ -1,0 +1,17 @@
+{
+  "_comment": "slashrails-testkit settings. Machines come from fleet's registry (Projects/fleet/nodes.json); never test on the orchestrator.",
+  "default_node": "mbp",
+  "orchestrator_only_hosts": ["mindfulent", "minefulent", "pc-desktop"],
+  "node_dir": "srtk",
+  "repo_dir": "srtk/SlashRails",
+  "holder": "slashrails-testkit",
+  "jdk_majors": [17, 21, 25],
+  "ports": {"selftest_rcon": 25591, "prodtest_game": 25596, "prodtest_rcon": 25597},
+  "visual_bands": ["1.20.1-forge", "1.21.1-fabric", "1.21.1-neoforge", "1.21.5-fabric", "1.21.11-fabric", "26.2-fabric"],
+  "decompile_bands": ["1.20.1-forge", "1.20.1-fabric", "1.20.4-neoforge", "1.21.1-fabric", "1.21.1-neoforge",
+                      "1.21.2-fabric", "1.21.3-neoforge", "1.21.11-fabric", "26.1.2-neoforge", "26.3-fabric"],
+  "slope_classes": ["AbstractMinecart", "OldMinecartBehavior", "MinecartBehavior", "BaseRailBlock", "RailState",
+                    "RailShape", "PoweredRailBlock", "IMinecartExtension", "IBaseRailBlock", "IAbstractMinecartExtension"],
+  "golden_ref": "v0.3.1",
+  "golden_file": "core/src/test/resources/golden/flat-0.3.1.txt"
+}

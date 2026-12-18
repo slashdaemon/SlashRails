@@ -10,13 +10,17 @@ PORT=$(grep '^rcon.port=' "$RUN/server.properties" | cut -d= -f2)
 PASS=$(grep '^rcon.password=' "$RUN/server.properties" | cut -d= -f2)
 : "${JAVA_HOME:=/c/Users/slash/AppData/Roaming/PrismLauncher/java/java-runtime-delta}"
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
-rcon() { python "$ROOT/scripts/rcon.py" "$PORT" "$PASS" "$@"; }
+rcon() { "${PYTHON:-python}" "$ROOT/scripts/rcon.py" "$PORT" "$PASS" "$@"; }
 waitfor() { # file pattern seconds
   for _ in $(seq 1 "$3"); do grep -qE "$2" "$1" 2>/dev/null && return 0; sleep 1; done
   echo "TIMEOUT waiting for: $2"; return 1
 }
 stop_client() {
-  powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" | Where-Object { \$_.CommandLine -match 'slashrails.mptest' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1
+  if command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" | Where-Object { \$_.CommandLine -match 'slashrails.mptest' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1
+  else
+    pkill -f slashrails.mptest >/dev/null 2>&1
+  fi
 }
 finish() { rcon stop >/dev/null 2>&1; stop_client; wait; exit "$1"; }
 

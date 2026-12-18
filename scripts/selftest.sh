@@ -39,7 +39,7 @@ for _ in $(seq 1 300); do
   fi
   sleep 2
 done
-python "$ROOT/scripts/rcon.py" "$PORT" "$PASS" slashrails selftest
+"${PYTHON:-python}" "$ROOT/scripts/rcon.py" "$PORT" "$PASS" slashrails selftest
 
 for _ in $(seq 1 600); do
   grep -qE "SELFTEST (PASSED|FAILED)" "$LOG" && break
@@ -47,6 +47,6 @@ for _ in $(seq 1 600); do
   sleep 2
 done
 grep -E "\[selftest\]|Exception|at com\.slashrails" "$LOG"
-python "$ROOT/scripts/rcon.py" "$PORT" "$PASS" stop >/dev/null 2>&1
+"${PYTHON:-python}" "$ROOT/scripts/rcon.py" "$PORT" "$PASS" stop >/dev/null 2>&1
 wait $SERVER
 grep -q "SELFTEST PASSED" "$LOG"

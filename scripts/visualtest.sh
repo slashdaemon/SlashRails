@@ -28,7 +28,8 @@ rm -f "$RUN/saves/visual-world/session.lock"
 rm -f "$RUN"/screenshots/slashrails-*.png
 # An unfocused window would pause singleplayer; VisualTest also forces this in-game.
 if [ -f "$RUN/options.txt" ]; then
-  sed -i 's/^pauseOnLostFocus:.*/pauseOnLostFocus:false/' "$RUN/options.txt"
+  sed 's/^pauseOnLostFocus:.*/pauseOnLostFocus:false/' "$RUN/options.txt" > "$RUN/options.txt.tmp" \
+    && mv "$RUN/options.txt.tmp" "$RUN/options.txt"
 else
   echo "pauseOnLostFocus:false" > "$RUN/options.txt"
 fi

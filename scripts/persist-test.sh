@@ -10,7 +10,7 @@ PORT=$(grep '^rcon.port=' "$RUN/server.properties" | cut -d= -f2)
 PASS=$(grep '^rcon.password=' "$RUN/server.properties" | cut -d= -f2)
 : "${JAVA_HOME:=/c/Users/slash/AppData/Roaming/PrismLauncher/java/java-runtime-delta}"
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
-rcon() { python "$ROOT/scripts/rcon.py" "$PORT" "$PASS" "$@"; }
+rcon() { "${PYTHON:-python}" "$ROOT/scripts/rcon.py" "$PORT" "$PASS" "$@"; }
 
 boot() {
   ( cd "$ROOT" && ./gradlew ${OFFLINE---offline} ":versions:1.21.1-$LOADER:runServer" > "$LOG" 2>&1 ) &
