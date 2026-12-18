@@ -39,6 +39,41 @@ It is the first item on the `CLAUDE.md` "Later" list and step 3 of `RESEARCH.md`
 - **Minecart Improvements** (`NewMinecartBehavior`, experimental) has different slope rules. That
   behaviour is already left to vanilla on smoothed runs, and it stays that way.
 
+### 1.1a Per band (S0, decompiled with `slashrails-testkit decompile` on mbp)
+
+Bands read: 1.20.1 Fabric and Forge, 1.20.4 NeoForge, 1.21.1 Fabric and NeoForge, 1.21.2 Fabric,
+1.21.3 NeoForge, 1.21.11 Fabric, 26.1.2 NeoForge, 26.3 Fabric.
+
+| | ≤1.21.1 Fabric | Forge 1.20.1, NeoForge 20.4–21.1 | 1.21.2+ Fabric | NeoForge 21.3–26.x |
+|---|---|---|---|---|
+| Physics live in | `AbstractMinecart.moveAlongTrack` | same | `OldMinecartBehavior.moveAlongTrack` | same |
+| Slide per tick | 1/128 constant | `getSlopeAdjustment()` (per cart, default 1/128) | 1/128 constant | 1/128 constant (hook gone) |
+| Water | slide ×0.2 | same | same | same |
+| Rail shape read by | the shape property | `getRailDirection(state, level, pos, cart)` | the shape property | `getRailDirection(…, cart)` |
+| Slope test | `RailShape.isAscending()` | `isAscending()` | `RailShape.isSlope()` | `isSlope()` |
+| Slope forming | `RailState` | `RailState` + `canMakeSlopes` / `isFlexibleRail` | `RailState` | same as Forge/NeoForge |
+
+The same in every band:
+- the energy term `(oldY − newY) × 0.05` comes after `applyNaturalSlowdown`;
+- the rail surface is `blockY + 0.0625` (+ t on a slope) in `getPos`;
+- horizontal speed is capped at 2, and the move is horizontal only;
+- max rail speed is 0.4 per tick (0.2 in water). Through 1.21.1 it is written as 8/20 and 4/20.
+
+What this means for the build (carried into S3 and S5):
+- **`isAscending` → `isSlope`** is a pure rename: add it to a `gradle/renames.gradle` set for
+  1.21.2+ (beside `mc1211`).
+- **Slide constant:** a `Platform.slopeSlide(cart)` hook. Fabric and NeoForge 21.3+ return 1/128;
+  Forge 1.20.1 and NeoForge 20.4–21.1 call the cart's `getSlopeAdjustment()`, so modded carts
+  that tune it keep their behaviour on curves. That is a loader variant in the existing core
+  variants, not a new `compat/` axis.
+- **Rail shape:** a `Platform.railShape(state, level, pos)` hook. Forge and NeoForge go through
+  `getRailDirection(…, null)`, Fabric through the property. `RailGeometry.shape` uses it, so
+  run detection sees modded rails the way the loader's physics do. Today `RailGeometry` reads the
+  property on every loader: this existing gap gets closed at the same time.
+- **Slope forming:** detection follows actual connections (the neighbour's shape and position),
+  so `canMakeSlopes` and `isFlexibleRail` need no hook. They only decide what shape a rail takes
+  when placed, and that shape is what the walk reads.
+
 ### 1.2 The codebase
 
 Everything assumes one height per run today:
@@ -236,6 +271,10 @@ MixinExtras), Fabric/NeoForge ≤1.21.1 (`AbstractMinecart`), 1.21.2+ (`OldMinec
 `getSlopeAdjustment`, and whether 26.x NeoForge (rail hooks removed) changed anything. Record any
 band that differs as a `compat/` variant. Sources: Loom's mapped jars on the testkit's node.
 
+*Done:* see §1.1a. No band changes the physics. The differences are the `isSlope` rename, the
+Forge/NeoForge ≤21.1 `getSlopeAdjustment` hook, and Forge/NeoForge reading rail shape through
+`getRailDirection`.
+
 ### S1 — Spike: the crest
 
 Needs S0 and T0 (`selftest`, `visual`). One band (1.21.1 Fabric), a throwaway branch:
@@ -279,7 +318,7 @@ Needs S1.
 
 ### S3 — Detection and clearance
 
-Needs S2. Ascending exits in `RailGeometry`, the up/down walk in `RunDetector`, the new
+Needs S2. The `Platform.railShape` hook and the `isSlope` rename set (§1.1a). Ascending exits in `RailGeometry`, the up/down walk in `RunDetector`, the new
 `NOTHING_TO_SMOOTH` rule, 3D `Clearance` with the headroom flag, and invalidation (`matches`
 compares the rise too).
 
@@ -299,7 +338,8 @@ every NeoForge core variant, the new Fabric/Forge channel id, and the disconnect
 
 Needs S2 and S4. The signed-velocity rewrite of `CurveRide.step`, the slope force, the energy
 term, y snapping, the vertical offset bound, sloped open ends, and a cart stopped on a slope.
-`Carts` needs any per-band accessors from S0 (the water check).
+The `Platform.slopeSlide(cart)` hook from S0 (§1.1a) supplies the slide; `cart.isInWater()` is
+the same call in every band.
 
 ### S6 — Client
 
