@@ -121,9 +121,49 @@ class Remote:
         argv = [self.remote._ssh(), *self.node._ssh_opts(), self.node.target(), cmd]
         return subprocess.run(argv).returncode
 
-    def node_py(self, args: list[str]) -> int:
+    def node_py(self, args: list[str], run_id: str | None = None) -> int:
+        """Run a node verb. With a run id it runs detached (nohup) on the node and its console is
+        followed from here: if this side stops (a session time limit, a closed laptop), the job
+        still finishes on the node, and `collect <run>` fetches it later."""
         q = " ".join(shlex.quote(a) for a in args)
-        return self.stream(f"cd ~/{CFG['repo_dir']} && python3 scripts/testkit.py node {q}")
+        base = f"cd ~/{CFG['repo_dir']} && "
+        if not run_id:
+            return self.stream(base + f"python3 scripts/testkit.py node {q}")
+        con = f"~/{CFG['node_dir']}/runs/{run_id}.console"
+        rcf = f"~/{CFG['node_dir']}/runs/{run_id}.rc"
+        start = (base + f"mkdir -p ~/{CFG['node_dir']}/runs && "
+                 f"nohup sh -c 'python3 scripts/testkit.py node {q} --run {run_id}; echo $? > {rcf}' "
+                 f"> {con} 2>&1 < /dev/null & echo started")
+        if "started" not in self.node.sh(start, timeout=60).stdout:
+            die("could not start the job on the node")
+        log(f"job {run_id} running on {self.name} (detached; `collect {run_id}` if this side stops)")
+        return self.follow(run_id)
+
+    def follow(self, run_id: str) -> int:
+        """Print a detached job's console until it ends; returns its exit code."""
+        con = f"~/{CFG['node_dir']}/runs/{run_id}.console"
+        rcf = f"~/{CFG['node_dir']}/runs/{run_id}.rc"
+        if self.node.sh(f"test -f {con}").returncode != 0:
+            return 0
+        offset = 0
+        while True:
+            # Read the exit code, then the size, then exactly the bytes up to it (an exit code
+            # means the job's output is complete): the offset stays in bytes on the
+            # node whatever this side's text encoding does to them.
+            r = self.node.sh(f"rc=$(cat {rcf} 2>/dev/null); sz=$(wc -c < {con} 2>/dev/null || echo 0); "
+                             f"tail -c +{offset + 1} {con} 2>/dev/null | head -c $((sz - {offset})); "
+                             f"echo; echo __SRTK__ $sz $rc", timeout=120)
+            out, _, tail = r.stdout.rpartition("__SRTK__")
+            chunk = out[:-1] if out.endswith("\n") else out
+            if chunk:
+                sys.stdout.write(chunk)
+                sys.stdout.flush()
+            parts = tail.split()
+            if parts and parts[0].isdigit():
+                offset = int(parts[0])
+            if len(parts) > 1:
+                return int(parts[1])
+            time.sleep(5)
 
     def collect(self, run_id: str) -> Path | None:
         dest = ROOT / "build" / "testkit"
@@ -144,8 +184,8 @@ class Remote:
         return dest / run_id
 
     def latest_run(self) -> str:
-        r = self.node.sh(f"ls -1t ~/{CFG['node_dir']}/runs 2>/dev/null | head -1")
-        return r.stdout.strip()
+        r = self.node.sh(f"ls -1td ~/{CFG['node_dir']}/runs/*/ 2>/dev/null | head -1")
+        return Path(r.stdout.strip().rstrip("/")).name if r.stdout.strip() else ""
 
 
 def orchestrate(argv: list[str]) -> int:
@@ -196,6 +236,8 @@ def orchestrate(argv: list[str]) -> int:
         return rc
     if verb == "collect":
         run_id = rest[0] if rest else r.latest_run()
+        if run_id:
+            r.follow(run_id)  # still running: wait for it
         path = r.collect(run_id) if run_id else None
         log(f"run folder: {path}" if path else "nothing to collect")
         return 0 if path else 1
@@ -222,7 +264,7 @@ def orchestrate(argv: list[str]) -> int:
         node_args = ["golden", "capture", "--ref", ref, "--sha", sha]
 
     run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + verb
-    rc = r.node_py([*node_args, "--run", run_id])
+    rc = r.node_py(node_args, run_id)
     path = r.collect(run_id)
     if path:
         log(f"\nrun folder: {path}")
@@ -562,7 +604,7 @@ def v_build(run: Run, names: list[str]) -> int:
     env = java_env()
     if names == ["all"]:
         t = time.time()
-        rc = sh(["bash", "./gradlew", "buildAll"], run, "buildAll.log", env=env)
+        rc = sh(["bash", "./gradlew", "buildAll", "--continue"], run, "buildAll.log", env=env)
         jars = sorted(p.name for p in (ROOT / "build" / "release").glob("*.jar"))
         (run.dir / "release-jars.txt").write_text("\n".join(jars) + "\n")
         run.add("buildAll", rc == 0 and len(jars) == len(all_bands()), f"{len(jars)} jars", time.time() - t)
@@ -860,6 +902,11 @@ def node_main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")  # Gradle prints arrows; a cp1252 console can't
+        except AttributeError:
+            pass
     if len(sys.argv) > 1 and sys.argv[1] == "node":
         if platform.node().split(".")[0].lower() in CFG["orchestrator_only_hosts"]:
             die("node verbs never run on the orchestrator")
