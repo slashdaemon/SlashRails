@@ -1,0 +1,394 @@
+# SlashRails — slope smoothing — Plan
+
+Goal: smoothing works on track that climbs and descends. A run continues through vanilla
+ascending rails instead of stopping at them. The sharp bends where flat track meets a 45° ramp
+are rounded into vertical curves, and the cart rides that profile with vanilla-equivalent slope
+physics. The rules that hold today keep holding: the rails stay real vanilla blocks, redstone
+rails keep working, and removing the mod leaves the world intact.
+
+Requested by a player on CurseForge ("compatibility with rails that go up … smooth them out").
+It is the first item on the `CLAUDE.md` "Later" list and step 3 of `RESEARCH.md` §5.
+
+---
+
+## 1. Evidence
+
+### 1.1 Vanilla (decompiled 1.21.11 `OldMinecartBehavior`, `RailState`, `BaseRailBlock`; 1.21.1 matches)
+
+- **Slope shapes.** `ASCENDING_EAST/WEST/NORTH/SOUTH` are straight only. A slope cannot be a
+  corner (MC-7857, Works As Intended). Any climb is a straight stretch of one or more ascending
+  rails between flat rails.
+- **Connections.** A slope forms only on a straight rail, and only when a rail sits at
+  `neighbour.above()`. `ASCENDING_EAST` links `west` (same y) and `east.above()`. Neighbour lookup
+  tries `pos`, `pos.above()` and `pos.below()`, so a flat rail links down to the rail one block
+  below it, and that lower rail is the one that turns ascending.
+- **Support.** A slope breaks if the block below it, or the block on its high side, cannot support
+  it. The block just past the top of every ramp is therefore solid. It is also the support of the
+  upper flat rail.
+- **Surface height.** Flat: `blockY + 1/16`. Ascending: `blockY + 1/16 + t`, where t (0..1) is the
+  horizontal progress toward the high side. The model's plane runs from 1/16 to 17/16.
+- **Physics per tick on a slope:**
+  - `slideSpeed = 1/128` (×0.2 in water) is added to horizontal velocity toward the low end.
+  - Horizontal speed is capped at 2, then the cart is moved **horizontally**: `move()` gets
+    y = 0, capped at max speed and scaled ×0.75 with a passenger. On a 45° ramp the cart covers
+    one block of plan distance per unit of speed.
+  - y is snapped to the rail line. `applyNaturalSlowdown` zeroes y velocity, so gravity never
+    builds up on rails.
+  - After the slowdown, an energy term `(oldY − newY) × 0.05` is added to horizontal speed.
+  - NeoForge routes the slide constant through `getSlopeAdjustment()` (default 1/128).
+- **Minecart Improvements** (`NewMinecartBehavior`, experimental) has different slope rules. That
+  behaviour is already left to vanilla on smoothed runs, and it stays that way.
+
+### 1.2 The codebase
+
+Everything assumes one height per run today:
+
+- **`RunDetector`** stops at slopes (`Failure.SLOPED`). **`RailGeometry.exits`** returns null for
+  `ASCENDING_*`.
+- **`RailNode`** has plan exits only. **`CurveFitter.validate`** rejects neighbours at different y.
+- **`CurveFitter`** smooths x and z only. Every sample keeps the target's y.
+- **`SmoothCurve`** arc length is 3D but flat in practice. `project()` ignores y, which is fine
+  until a run overlaps itself in plan (a helix).
+- **`CurveRide`** sets y velocity to 0 and applies no slope force. Its offset checks are horizontal.
+- **`Clearance`** checks dy 0..1 beside each rail. It has no headroom check.
+- **`RunWire` and the NBT store** use one byte per rail: exits `a*4+b` (0..15) plus 16 for tight.
+  Bits 32 to 128 are free.
+- **The renderers already use 3D:**
+  - `TrackMesh` takes each quad corner's y from the curve.
+  - `CartPose` returns 3D points, and the vanilla renderer derives pitch from `getPosOffs(±0.3)`.
+  - Quads are tagged `Direction.UP` (Fabric `nominalFace`, NeoForge `setDirection`), which can
+    shade tilted quads like flat ones.
+- **NeoForge** registers payloads with registrar version `"1"`. **Fabric** detects the mod by
+  channel presence, and the `vanilla-required` variant disconnects clients without the channel.
+- **The self-test** has an "entering from vanilla track up a ramp" fixture. It relies on the run
+  stopping at the slope, which stops being true.
+
+### 1.3 Prior art and reference
+
+- **Create:** a straight climb needs about 4 blocks of run per block of rise
+  (`max(rise<4 ? 4·rise : 3·rise, 6)`). It rejects slopes that start on a turn and ascending
+  S-curves.
+- **MTR:** builds its height profile from parabolas, or from vertical arcs joined by a constant
+  grade.
+- **Splinecart:** applies a downhill pull along the tangent (`−heading.y × 0.04`).
+- **Railway practice:** vertical curves are parabolic. Their minimum length scales with grade
+  change × v² / allowed vertical acceleration.
+- **Applied to Minecraft** (gravity 0.04 b/t², cart at 0.4 b/t): a crest stays below lift-off
+  when it has at least 4 blocks of curve per 1.0 of grade change. That agrees with Create's rule.
+  Carts snap to the track, so this is a comfort target, not a derail limit.
+
+## 2. The central constraint: crests
+
+A smooth curve over a **valley** (flat → up) lies above the vanilla line. That is harmless as
+long as there is headroom. A smooth curve over a **crest** (up → flat) lies **below** the vanilla
+line, and just past the top edge sits the solid support block of the upper flat rail. The track
+surface can drop by at most the 1/16 that vanilla rails float above the floor without sinking
+into that block.
+
+A curve that stays exactly level on the plateau cannot round the crest at all. It would have to
+rise above the ramp line and never rejoin it. So:
+
+- On the **plateau side**, the dip is bounded by 1/16. The curve reaches level within about a
+  tenth of a block past the edge.
+- On the **ramp side**, the dip may go down to the ramp block's floor. Under a ramp's surface is
+  the rail block's own empty space, and the support block sits below that. This is where nearly
+  all of the crest's rounding happens. A 3-block ramp gives a crest of about 3 blocks.
+- **Valleys** round on both sides, bounded above by headroom.
+
+These bounds come from rail geometry alone (the y of each rail block and its shape), so server
+and client compute them identically without extra data. Headroom needs the world, so it is
+measured on the server and synced as a per-rail flag, the way `tight` is today.
+
+Short ramps (1–2 blocks) can't reach the 4-blocks-per-grade target inside these bounds. On those,
+the whole ramp becomes the transition and the fitter does the best the bounds allow. The visual
+gain is still large: there is no instant 45° kink.
+
+## 3. Design
+
+### 3.1 Data model (core)
+
+- **`RailNode`** gains a rise: 0 for flat, or the exit that is one block higher on an ascending
+  rail. Exits stay plan directions. Neighbour validation accepts a ±1 y step only where the shapes
+  say so (the vanilla connection rule in §1.1).
+- **Vanilla path.** Today's plan path (edge midpoint to edge midpoint), plus a vanilla height per
+  sample: flat at `y + 1/16`, ramp linear from `y + 1/16` to `y + 17/16`.
+
+### 3.2 Fitting
+
+- **Plan view.** Unchanged for flat rails. In the first milestone, ascending rails are fitted as
+  **tight** (tolerance 0.005), so the curve stays on their axis. Ramps are straight anyway, and
+  this keeps run ends and ramp entries on the vanilla line.
+- **Height profile.** A separate 1D Whittaker smoothing of vanilla height against **plan arc
+  length**, with asymmetric per-sample bounds:
+  - lower = the floor of the rail block that owns the sample (dip ≤ 1/16 on flat rails, more
+    inside ramp blocks);
+  - upper = vanilla height + lift, where lift ≤ 0.5, or ≤ 0.2 on rails flagged low-headroom.
+  - It uses the same reweight-then-clamp loop as the plan fit, with its own λ, tuned toward the
+    4-blocks-per-grade target.
+- **Arc length stays horizontal.** Vanilla moves carts by plan distance on slopes, so the ride,
+  rail intervals (`railStart/railEnd`), `railIndexAt` and the wire format keep meaning what they
+  mean today. `pointAt(s)` returns (x(s), h(s), z(s)). `tangentAt(s)` becomes a true 3D tangent,
+  and a new `gradeAt(s)` gives dh/ds.
+- **Flat runs must not move.** A run with no ascending rails produces a bit-identical curve to
+  0.3.x. Saved runs in existing worlds and the client/server determinism both depend on it.
+- **Ends.** An open end may be a ramp. It is pinned at its vanilla edge height with the vanilla
+  grade, so leaving onto vanilla track is seamless.
+- **Projection with y.** `project()` breaks ties on height. Without that, a run that overlaps
+  itself in plan (a helix) has no unique nearest point. A search with no hint (`NaN`) uses 3D
+  distance.
+
+### 3.3 Detection
+
+- **`RailGeometry`:** ascending shapes get exits plus a rise direction. `step()` takes the y
+  change.
+- **`RunDetector` walk:**
+  - from an exit, try the same y, then y+1 (if this rail rises that way), then y−1 (a rail there
+    rising back toward us);
+  - check that the neighbour connects back, mirroring `RailState`.
+  - `SLOPED` goes away for clicks on a ramp. `NOTHING_TO_SMOOTH` becomes "no corner and no grade
+    change".
+- **`Clearance`** becomes 3D:
+  - on ascending rails, the side check covers dy 0..2;
+  - a new headroom check looks for any collision box above the cart's top at the rail
+    (surface + 0.7), plus whatever lift margin is allowed. It sets the low-headroom flag.
+  - unloaded chunks still count as blocked.
+- **The tool preview** runs the same detection on the client, so it follows automatically.
+
+### 3.4 Storage and wire
+
+- **Per-rail byte:** bit 32 = ascending, with the high exit encoded by bit 64 (exit a or exit b).
+  Bit 128 = low headroom.
+- **Saves.** Runs with any slope are written under a new list key (for example `SlopeRuns`), and
+  flat runs keep the old key and layout. A downgraded mod then loads the flat runs and ignores the
+  slope runs (those rails just render vanilla), instead of feeding a sloped run to a fitter that
+  throws.
+- **Network.** The protocol bumps: NeoForge registrar `"2"` (`nfnet-payload1204`/core-legacy
+  included), and a new Fabric/Forge channel id. An old client then reads as "mod missing" and gets
+  the existing disconnect path, rather than receiving sloped runs it can't fit. Clear text on that
+  disconnect: "update SlashRails".
+
+### 3.5 Riding (`CurveRide`)
+
+- **Signed velocity.** Speed becomes signed along +s (today it is a speed plus a sign), so a cart
+  stopped on a slope rolls back. Vanilla does this too.
+- **Slope force.** `slide = (1/128) × grade(s)` per tick toward downhill, ×0.2 in water, with the
+  NeoForge `getSlopeAdjustment` hook where it exists. On a ramp's straight middle (grade 1) this
+  equals vanilla. In a transition it ramps smoothly.
+- **Same order as vanilla:** slide, cap, horizontal move along the curve, snap y to `h(s)`,
+  natural slowdown, then the energy term `(oldY − newY) × 0.05`. Then powered, detector and
+  activator handling, as today.
+- **Offset checks** (`MAX_OFFSET`) gain a vertical bound. The progress check stays in plan.
+- **Moving with collision.** `cart.move` with collision near a crest must not read as "blocked":
+  the dip is ≤ 1/16, so the box only grazes. The spike (S1) confirms this, or y is snapped without
+  collision.
+- **Rail lookup.** `getCurrentBlockPosOrRailBelow` can land on a non-rail block where the curve
+  lifts in a valley. `stepOffRail` already covers that path. The self-test proves it.
+- **Leaving at a sloped open end** carries on along the 3D end tangent, and vanilla resnaps the
+  next tick.
+
+### 3.6 Client
+
+- **`CartPose`:** works as is, and pitch comes from the 3D points. The slot lookup tries y, y−1
+  and y+1, since the curve can sit in a neighbouring block.
+- **`TrackMesh`:**
+  - quads follow `h(s)` already. Slices over a ramp extend 1/16 above their block, as vanilla's do.
+  - the normal and shade of tilted quads: set the geometric normal rather than plain `UP`, so
+    ramps are lit like vanilla ramps. This needs a check per loader (FRAPI computes normals from
+    geometry when none is given; NeoForge needs a look at `BakedQuad`).
+- **`CurveOverlay`/`CurveLines`:** already 3D. Confirm that gizmos draw sloped lines on
+  1.21.11+.
+- **Server-only mode (26.2 Fabric, Polymer):** vanilla clients see vanilla slopes. Their rider
+  follows the server's smoothed height, while the vanilla cart model snaps to the rail. The model
+  pitch snaps at kinks and the rider can sit up to the lift bound above or below the model. Check
+  this in the spike, and accept it or keep it as a known limit.
+
+## 4. Steps (dependency-ordered)
+
+All testing runs through the **`slashrails-testkit`** skill (T0) on fleet nodes, never on this
+PC. Each step names the testkit mode it needs.
+
+### T0 — `slashrails-testkit` skill
+
+No dependencies. It runs in parallel with S0 and must be in place before S1. It follows the
+pattern of the other product testkits (`corecurriculum-testkit`, `streamcraft-testkit`). The
+source lives in this repo, junction-linked into `~/.claude/skills/`.
+
+- **Node handling:** picks a free fleet node and takes a lease (`fleet` skill), ships the working
+  tree as a git bundle, and builds there with the right JDK (21; 25 for the nested 26.x builds).
+- **Modes**, wrapping the existing scripts:
+  - `core`: the JUnit suite;
+  - `selftest <band…|all>`: `selftest.sh`, one band at a time, never beside a build;
+  - `visual <band…>`: `visualtest.sh`, opens a client, so it asks first;
+  - `persist`, `mp`: `persist-test.sh`, `mp-test.sh`;
+  - `prodtest [--jar]`: `prodtest.py`;
+  - `server-only`: the 26.2 Polymer build with a vanilla client.
+- **Report:** a PASS/FAIL table per band and case, with logs and screenshots pulled back.
+- **Golden curves:** captures and compares curve samples for the "flat runs must not move" check.
+- **Cleanup:** removes `build/`, bundles, run folders and test worlds on the node afterwards,
+  and reports the space freed.
+
+### S0 — Vanilla per band
+
+Read the slope code for each cart and loader generation: Forge 1.20.1 (SRG names, no
+MixinExtras), Fabric/NeoForge ≤1.21.1 (`AbstractMinecart`), 1.21.2+ (`OldMinecartBehavior`) and
+26.x. Confirm the slide constant, the order of the energy term, the water factor, NeoForge's
+`getSlopeAdjustment`, and whether 26.x NeoForge (rail hooks removed) changed anything. Record any
+band that differs as a `compat/` variant. Sources: Loom's mapped jars on the testkit's node.
+
+### S1 — Spike: the crest
+
+Needs S0 and T0 (`selftest`, `visual`). One band (1.21.1 Fabric), a throwaway branch:
+
+- a hard-coded height profile on a flat → 3-ramp → flat → 3-ramp-down hill;
+- a ridden cart over it (does `cart.move` graze the support block at the crest?);
+- one visual check of the crest and the tilted-quad shading.
+
+This settles the two physical unknowns before the fitter is built: collision at a ≤1/16 dip, and
+lighting.
+
+Pass: the cart crosses the crest without stalling, and the track does not visibly sink into the
+plateau block. Kill: if the collision can't be made benign, snap y without collision on smoothed
+runs, and re-check that walls still stop carts.
+
+### S2 — Core: model and fitter
+
+Needs S1.
+
+- **Code:** the `RailNode` rise, `validate`, the vanilla height path, the height-profile smoother
+  with bounds, `SmoothCurve` with plan arc length, `h(s)`, `gradeAt` and y-aware projection.
+- **JUnit fixtures:**
+  - hill
+  - valley
+  - single-block bump
+  - long ramp
+  - ramp straight into a staircase
+  - closed loop with a hill and a dip (a coaster)
+  - ramp at an open end
+  - tight-headroom valley
+- **Properties checked:**
+  - bounds hold at every sample;
+  - grade ≤ 1 + ε;
+  - grade change per block is reported (`SmoothnessReport`);
+  - the transition length reaches 4 blocks per grade wherever the bounds allow;
+  - the fit is deterministic;
+  - a closed loop's height is periodic;
+  - **every existing flat fixture yields a bit-identical curve to 0.3.x** (golden values captured
+    first).
+- **Run with:** testkit `core`; golden capture against the 0.3.1 tag.
+
+### S3 — Detection and clearance
+
+Needs S2. Ascending exits in `RailGeometry`, the up/down walk in `RunDetector`, the new
+`NOTHING_TO_SMOOTH` rule, 3D `Clearance` with the headroom flag, and invalidation (`matches`
+compares the rise too).
+
+Remove the `slashrails.fail.sloped` key, or reword it for the remaining case (a modded rail
+shape the walk can't read). There is one lang file today.
+
+### S4 — Storage and wire
+
+Needs S2 and S3. The per-rail bits, the `SlopeRuns` save key, the NeoForge registrar bump in
+every NeoForge core variant, the new Fabric/Forge channel id, and the disconnect text.
+
+- **Persist test:** testkit `persist` with a sloped run.
+- **Downgrade test:** a 0.3.1 jar on that world loads, keeps its flat runs and ignores the sloped
+  one.
+
+### S5 — Ride physics
+
+Needs S2 and S4. The signed-velocity rewrite of `CurveRide.step`, the slope force, the energy
+term, y snapping, the vertical offset bound, sloped open ends, and a cart stopped on a slope.
+`Carts` needs any per-band accessors from S0 (the water check).
+
+### S6 — Client
+
+Needs S2 and S4. The `CartPose` slot lookup, `TrackMesh` normals per loader variant (Fabric
+`FabricQuads`, NeoForge/Forge model wrappers), and an overlay check.
+
+### S7 — Self-test fixtures and criteria
+
+Needs S3, S5 and S6.
+
+- **`TrackBuilder`** builds up and down steps (ramps with their support blocks) in `TestTracks`
+  walks.
+- **New cases:**
+  - hill with enough speed (powered start);
+  - hill without enough speed: rolls back and settles, as vanilla does;
+  - valley coast;
+  - booster ramp (powered rails on the slope);
+  - detector rail on a ramp (lamp lights);
+  - ramp inside a 1-high tunnel (headroom flag, no scrape);
+  - closed coaster loop with a hill;
+  - furnace cart over a hill;
+  - ridden backwards over a hill.
+- **Rework** "entering from vanilla track up a ramp": the ramp now joins the run. Keep its intent
+  (crossing onto a curve mid-ride) with an approach the walk can't join, such as a rail run the
+  cap leaves out, or replace it with the ramp-at-open-end case.
+- **New pass criteria:**
+  - a pitch-change-per-tick limit alongside the turn limit;
+  - **speed parity**: the smoothed ride's speed at the end of a hill fixture is within a set
+    margin of the vanilla ride, and it never stalls where vanilla gets over. Existing coasters
+    must keep working.
+
+### S8 — All bands
+
+Needs S7. All through the testkit: `selftest all` (every band, one at a time). `visual` adds
+sloped shots (crest close-up, ride over a hill, tool preview on a ramp), run on a representative
+set: 1.20.1 Forge, 1.21.1 Fabric/NeoForge, 1.21.5+ Fabric, 1.21.11 (gizmos) and 26.2. These open
+client windows: ask first. Then `prodtest --all` as the release gate, and `server-only` on 26.2
+Fabric with a vanilla client.
+
+### S9 — Milestone 2: ramps inside plan curves
+
+Needs S8, and is optional. Release M1 first if it holds up.
+
+- Drop the "ascending rails are tight" rule, so a diagonal climb (ramp, corner, ramp, corner …)
+  becomes one smooth 3D curve, and a helix becomes a spiral.
+- This needs `Clearance` to test the swept cart volume at the curve's height, because the curve
+  cuts across inner corner columns at mid-height, where the next step's support blocks are.
+- Fixtures: diagonal climb, helix with y-aware projection, S-curve with a ramp in the middle.
+
+### S10 — Docs and release
+
+Needs S8 (and S9 if included).
+
+- README, both store descriptions (drop "Flat track only"), CHANGELOG, and the scope paragraph in
+  `CLAUDE.md`.
+- Release notes go to the owner for sign-off.
+- Publishing follows the usual rules (GitHub Actions for CurseForge, no deploy without approval).
+- Afterwards, a reply on the CurseForge comment.
+
+## 5. Pass / kill criteria (whole feature)
+
+- **Pass:**
+  - every existing self-test case still passes, and flat curves are unchanged;
+  - all new slope cases pass on every band;
+  - speed parity holds on the hill fixtures;
+  - prodtest is green;
+  - crests and valleys look rounded in the visual test, with no track sunk into blocks.
+- **Kill or descope:**
+  - if crest collision or lighting can't be made clean, ship valley rounding plus "runs continue
+    through slopes" (ramps drawn straight, transitions only where the bounds allow);
+  - if speed parity can't be met, keep vanilla's exact height profile on ramps (no vertical
+    rounding) and smooth only the plan view across them.
+
+## 6. Decisions for the owner
+
+- **D1 — Toggle.** Should a server config key turn slope smoothing off, so runs stop at slopes as
+  today? Recommended: yes, default on. It is a cheap escape hatch if a coaster misbehaves. The
+  tool preview reads it from the server's snapshot so the preview matches.
+- **D2 — Scope of the first release.** M1 (straight ramps, coasters built from ramps and flat
+  curves) alone, or M1 + M2 (diagonal climbs, helices)? Recommended: M1 first.
+- **D3 — Existing runs.** Runs next to a ramp stay as they are after the update. Re-smoothing
+  them (revert, then click again) extends them over the slope. Recommended: no automatic
+  migration, with a line in the release notes.
+- **D4 — Protocol.** Bump the network protocol, so old clients are refused with "update
+  SlashRails". Recommended: yes. The alternative is silently drawing wrong curves.
+
+## 7. Not in this plan
+
+**Connecting two tracks with a curve** (the commenter's second ask) is a separate feature. In
+the form that keeps the vanilla-blocks rule, you pick two track ends, the tool lays real vanilla
+rails along the best staircase between them (from the inventory in survival), then smooths the
+new run. It depends on this plan only for slopes (a connector between ends at different heights).
+It gets its own plan once the commenter confirms what they meant.
