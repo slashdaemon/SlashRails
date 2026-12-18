@@ -28,8 +28,13 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `prodtest <targets…\|--all> [--jar <node path>]` | `scripts/prodtest.py` on the jars in the node's `build/release` (run `build all` first). The release gate, about two hours for `--all`. |
 | `server-only` | `prodtest 26.2-fabric` (Polymer build). The vanilla-client join check stays manual (`docs/PLAN-server-only.md`). |
 | `decompile <band…\|default> [--class A,B]` | `genSources` (Fabric) or `createMinecraftArtifacts` (NeoForge/Forge), then extracts the named classes (default: the slope classes in `config.json`) to `src/<band>/`. |
-| `collect [run]` | Fetches a run folder again. |
+| `collect [run]` | Fetches a run folder; if that job is still running it follows its console until it ends. |
 | `clean [--keep-lease]` | Stops processes started from `~/srtk`, `gradlew --stop`, deletes build output, run folders and test worlds under `~/srtk/SlashRails` and the node's run folders, reports the space freed, and releases the lease. Keeps `~/.gradle`, `~/srtk/jdks` and the synced tree. |
+
+Jobs run **detached** on the node (`nohup`), and the orchestrator only follows their console. If
+your side stops (a tool time limit: `selftest all` takes about 3 hours cold), the job still
+finishes on the node: run `collect <run>` (the id is printed at the start) to wait for it and
+fetch it. Don't start a second job meanwhile: the node lock refuses it.
 
 Every verb except `doctor`, `collect` and `clean` syncs the working tree first (tracked and
 untracked, `.gitignore` respected; HEAD, the index and GitHub are untouched). Results land in
