@@ -54,6 +54,9 @@ The built-in self-test rides a cart over each track shape, first on vanilla rail
 | Quarter circle, radius 16 | 78.9° | 1.3° |
 | S-bend, radius 10 | 79.8° | 2.5° |
 | Loop, radius 10 | 78.6° | 1.7° |
+| Diagonal climb (turns and climbs) | 71.5° | 2.1° |
+| Spiral, 2 laps down | 85.1° | 4.5° |
+| S-bend with a ramp | 79.8° | 2.9° |
 
 ## Installation
 
