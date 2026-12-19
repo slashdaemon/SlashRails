@@ -30,6 +30,7 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `server-only` | `prodtest 26.2-fabric` (Polymer build). The vanilla-client join check stays manual (`docs/PLAN-server-only.md`). |
 | `decompile <band…\|default> [--class A,B]` | `genSources` (Fabric) or `createMinecraftArtifacts` (NeoForge/Forge), then extracts the named classes (default: the slope classes in `config.json`) to `src/<band>/`. |
 | `collect [run]` | Fetches a run folder; if that job is still running it follows its console until it ends. |
+| `jars [version]` | Copies the node's release jars (default: `mod_version`) into `build/release/` here and runs `scripts/verify-release-jars.py` on them: the publishing step after `build all` + `prodtest --all` (CLAUDE.md, Publishing). |
 | `review [run] [--crop W:H:X:Y]` | On this PC, no node: the shareable review video of a visual run (see "Sharing visual-test videos"). |
 | `clean [--keep-lease]` | Stops processes started from `~/srtk`, `gradlew --stop`, deletes build output, run folders and test worlds under `~/srtk/SlashRails` and the node's run folders, reports the space freed, and releases the lease. Keeps `~/.gradle`, `~/srtk/jdks` and the synced tree. |
 
@@ -38,7 +39,7 @@ your side stops (a tool time limit: `selftest all` takes about 3 hours cold), th
 finishes on the node: run `collect <run>` (the id is printed at the start) to wait for it and
 fetch it. Don't start a second job meanwhile: the node lock refuses it.
 
-Every verb except `doctor`, `collect`, `clean` and `review` syncs the working tree first (tracked and
+Every verb except `doctor`, `collect`, `clean`, `review` and `jars` syncs the working tree first (tracked and
 untracked, `.gitignore` respected; HEAD, the index and GitHub are untouched). Results land in
 `SlashRails/build/testkit/<run>/`: `report.txt`, `report.json`, logs, test XML, screenshots,
 decompiled sources.

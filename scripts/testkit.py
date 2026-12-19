@@ -22,6 +22,7 @@ screenshots, decompiled sources).
     py -3 scripts/testkit.py golden capture [--ref v0.3.1]   flat-curve dump from a release tag -> core/src/test/resources/golden/
     py -3 scripts/testkit.py golden check                    GoldenCurves on the working tree
     py -3 scripts/testkit.py collect [run]                   fetch a run folder again
+    py -3 scripts/testkit.py jars [version]                  fetch the node's release jars into build/release/, then verify them
     py -3 scripts/testkit.py review [run] [--crop W:H:X:Y]   on this PC: shareable review video of a visual run's recordings
     py -3 scripts/testkit.py clean [--keep-lease]            stop what the testkit started, delete build output, release the lease
 
@@ -187,6 +188,24 @@ class Remote:
         p.wait()
         return dest / run_id
 
+    def fetch(self, remote_dir: str, pattern: str, dest: Path) -> list[Path]:
+        """Copy remote_dir/pattern (a shell glob, no subfolders) into dest; returns what arrived."""
+        argv = [self.remote._ssh(), *self.node._ssh_opts(), self.node.target(),
+                f"cd {remote_dir} && tar -czf - {pattern}"]
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE)
+        got: list[Path] = []
+        try:
+            with tarfile.open(fileobj=p.stdout, mode="r|gz") as tf:
+                for m in tf:
+                    if not m.isfile() or "/" in m.name or "\\" in m.name or m.name.startswith("."):
+                        continue
+                    tf.extract(m, dest)
+                    got.append(dest / m.name)
+        except tarfile.ReadError:
+            pass
+        p.wait()
+        return got
+
     def latest_run(self) -> str:
         r = self.node.sh(f"ls -1td ~/{CFG['node_dir']}/runs/*/ 2>/dev/null | head -1")
         return Path(r.stdout.strip().rstrip("/")).name if r.stdout.strip() else ""
@@ -194,7 +213,7 @@ class Remote:
 
 def orchestrate(argv: list[str]) -> int:
     verbs = {"doctor", "sync", "jdks", "core", "build", "selftest", "visual", "persist", "downgrade", "mp", "prodtest",
-             "server-only", "decompile", "golden", "collect", "clean", "review"}
+             "server-only", "decompile", "golden", "collect", "clean", "review", "jars"}
     argv = list(argv)
     if not argv or argv[0] not in verbs:
         print(__doc__)
@@ -250,6 +269,9 @@ def orchestrate(argv: list[str]) -> int:
         log(f"run folder: {path}" if path else "nothing to collect")
         return 0 if path else 1
 
+    if verb == "jars":
+        return fetch_jars(r, rest[0] if rest else None)
+
     r.gate(verb)
     if verb == "clean":
         rc = r.node_py(["clean"]) if r.node.sh(f"test -f ~/{CFG['repo_dir']}/scripts/testkit.py").returncode == 0 else 0
@@ -294,6 +316,25 @@ def orchestrate(argv: list[str]) -> int:
                 shutil.copy2(dumps[0], dest)
                 log(f"golden dump -> {dest.relative_to(ROOT)} (commit it)")
     return rc
+
+
+def fetch_jars(r: "Remote", version: str | None) -> int:
+    """The release jars live on the node after `build all`; publishing runs from here. Replace this
+    version's local jars with the node's, then run verify-release-jars.py on them."""
+    import re as _re
+    if not version:
+        m = _re.search(r"^mod_version=(\S+)", (ROOT / "gradle.properties").read_text(encoding="utf-8"), _re.M)
+        version = m.group(1)
+    dest = ROOT / "build" / "release"
+    dest.mkdir(parents=True, exist_ok=True)
+    for old in dest.glob(f"slashrails-{version}+mc*.jar"):
+        old.unlink()
+    got = r.fetch(f"~/{CFG['repo_dir']}/build/release", shlex.quote(f"slashrails-{version}+mc") + "*.jar", dest)
+    log(f"fetched {len(got)} jar(s) for {version} from {r.name} into {dest}")
+    if not got:
+        return 1
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / "verify-release-jars.py"),
+                           "--dir", str(dest), "--version", version]).returncode
 
 
 # Review videos (this PC, ffmpeg only): the raw recordings show the node's desktop (menu bar, the

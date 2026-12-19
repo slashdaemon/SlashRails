@@ -169,9 +169,41 @@ testkit). Ask before opening a client window — focus steals break their runs. 
 force-kills every `java` whose command line contains `nogui`, so the dev servers here run with
 `-Djava.awt.headless=true` (and Loom's `serverWithGui()`) instead of `nogui`.
 
-**Publishing:** `scripts/publish-{curseforge,modrinth}.py --version <v> [--dry-run]` pick up every
-jar in `build/release/`; their `BAND_GAME_VERSIONS` table says which MC versions each jar claims.
-The Forge jar is tagged Forge + NeoForge.
+## Publishing
+
+Each step is its own go-ahead from the owner, and the release notes (`docs/release-notes-v<v>.md`,
+user-facing) need the owner's sign-off before any upload. Order: GitHub → Modrinth → CurseForge
+(last, because its workflow takes the jars from the GitHub release). **Keep all errors**: never
+send a release command's stderr to `/dev/null`; the scripts log every run to `build/publish-logs/`.
+
+`scripts/release_bands.py` is the one table of what ships: the 28 jars, the MC versions each is
+advertised for (`BAND_GAME_VERSIONS`), store loaders (the Forge jar is tagged Forge + NeoForge) and
+beta-only bands (`BETA_ONLY_BANDS`: 26.3 NeoForge while it builds on a beta NeoForge). Every
+script below reads it and refuses a jar set that isn't exactly those 28 of one version.
+
+1. **Build and gate** on a fleet node: `testkit.py build all`, then `prodtest --all --no-sync`
+   (the release gate), on the commit being released.
+2. **Fetch and verify:** `testkit.py jars [--node n]` copies the node's jars into `build/release/`
+   and runs `scripts/verify-release-jars.py`: jar set, expanded versions, declared MC ranges
+   against the store table, mixin configs/classes/refmaps, class-file Java level, NeoForge 26.2+
+   `iconFile`, Polymer nested only in 26.2 Fabric, devtools only in the primary band, assets.
+   Don't publish on a red run.
+3. **GitHub:** push master and the `v<v>` tag, then `scripts/upload-release-assets.py --version <v>
+   --notes docs/release-notes-v<v>.md` creates the release (title `SlashRails <v>`, body = the
+   notes), uploads the jars (resumes, retries, logs) and ends by checking 28 of 28 names and sizes.
+4. **Modrinth** (from this PC is fine: small jars, one file per version):
+   `scripts/publish-modrinth.py --project slashrails --version <v> --changelog-file
+   docs/release-notes-v<v>.md`, `--dry-run` first. Idempotent: versions already there are skipped.
+5. **CurseForge, only from GitHub Actions on a GitHub-hosted runner** (owner's rule, 2026-12-07;
+   never this PC or a fleet node): dispatch `.github/workflows/publish-curseforge.yml` on master with
+   `version`, `changelog` and `dry_run=true`, then a one-band live canary (`bands=1.21.1`), check
+   it in the CurseForge dashboard, then the rest. It downloads the release's jars, runs
+   `verify-release-jars.py` on them, and uploads with the `CURSEFORGE_TOKEN` repo secret (project
+   1703126). File names are the plain jar names, no suffix. **Never upload a jar CurseForge already
+   has, under any name**: it is rejected as a duplicate and that can cost the project its moderation
+   whitelist. After a failure, check the dashboard and retry only the missing bands.
+6. Afterwards: store descriptions (`docs/CURSEFORGE_DESCRIPTION.md`, `docs/MODRINTH_DESCRIPTION.md`)
+   pasted by hand if they changed, and replies to the players who asked.
 
 ## How it works (load-bearing details)
 
@@ -203,7 +235,10 @@ The Forge jar is tagged Forge + NeoForge.
 
 ## Scope
 
-Flat runs only (runs stop at slopes), opt-in tool, mod required on both sides — except
+Runs continue over ramps since 0.4.0 (plan and decisions: `docs/PLAN-slopes.md`; server key
+`smoothSlopes` turns it off). Flat runs keep the 0.3.x fit bit for bit (`GoldenCurves`); sloped
+runs add a height profile, a ride with vanilla slope physics and a swept-cart clearance check,
+and save to a separate `SlopeRuns` list that 0.3.1 ignores. Opt-in tool, mod required on both sides — except
 **server-only builds** (26.2 Fabric only, since 0.3.0; plan and decisions:
 `docs/PLAN-server-only.md`). A band with `polymer: true` in `ext.rails` gets the `vanilla-polymer`
 loader variant (others get `vanilla-required`) and nests Polymer core/resource-pack/AutoHost:
@@ -214,7 +249,7 @@ block). `cartSyncTicks` (default 1) sends smoothed-run carts' positions every ti
 off by default on a production server; without the pack, text falls back to English and the item
 to the plain stick. NeoForge 26.1+
 removed the rail-pass and rail-speed hooks, so modded rails' custom behaviour does not apply on
-smoothed runs there. Later: slope smoothing, per-chunk sync, camera follow.
+smoothed runs there. Later: connecting two track ends with a curve, per-chunk sync, camera follow.
 
 ## Rules
 

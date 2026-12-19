@@ -3,10 +3,14 @@
 Publish SlashRails per-band JARs to CurseForge.
 
 SlashRails ships one JAR per (MC version band, loader) — no platform variants.
-Each (band) becomes one CurseForge file. This is the simplified cousin of
-StreamCraft's per-platform-variant flow: same project ID resolution, same
-game-version catalog handling, same dry-run + selective-bands ergonomics —
-just no primary/additional-file parent linkage to deal with.
+Each (band) becomes one CurseForge file. The jar set, version table and beta
+bands come from scripts/release_bands.py; run scripts/verify-release-jars.py
+first. Every run logs to build/publish-logs/.
+
+Publish only from .github/workflows/publish-curseforge.yml on a GitHub-hosted
+runner, never from the owner's PC or a fleet node (owner's rule, 2026-12-07).
+File names are the plain jar names. Never upload a jar CurseForge already has,
+under any name: it is rejected as a duplicate.
 
 Usage:
     # Dry-run all bands to inspect metadata before publishing
@@ -60,72 +64,11 @@ except ImportError:
     _markdown = None  # falls back to text mode if package not installed
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_bands as rb  # noqa: E402
+from release_bands import PUBLISH_LOADERS, game_versions_for, release_type_for  # noqa: E402
+
 CURSEFORGE_API = "https://minecraft.curseforge.com/api"
-
-BAND_GAME_VERSIONS = {
-    # Keyed by (band, loader): the band is the MC version a JAR is compiled against, the list is every
-    # MC version it is advertised for. Adjacent versions share a JAR only where they share the API
-    # the mod touches (see CLAUDE.md "Bands").
-    ("1.20.1",  "fabric"):   ["1.20.1"],
-    ("1.20.2",  "fabric"):   ["1.20.2"],
-    ("1.20.4",  "fabric"):   ["1.20.3", "1.20.4"],
-    ("1.20.5",  "fabric"):   ["1.20.5", "1.20.6"],
-    ("1.21",    "fabric"):   ["1.21"],
-    ("1.21.1",  "fabric"):   ["1.21.1"],
-    ("1.21.2",  "fabric"):   ["1.21.2", "1.21.3"],
-    ("1.21.4",  "fabric"):   ["1.21.4"],
-    ("1.21.5",  "fabric"):   ["1.21.5"],
-    ("1.21.6",  "fabric"):   ["1.21.6", "1.21.7", "1.21.8"],
-    ("1.21.9",  "fabric"):   ["1.21.9", "1.21.10"],
-    ("1.21.11", "fabric"):   ["1.21.11"],
-    ("26.1.2",  "fabric"):   ["26.1.2"],
-    ("26.2",    "fabric"):   ["26.2"],
-    ("26.3",    "fabric"):   ["26.3"],
-
-    ("1.20.4",  "neoforge"): ["1.20.4"],
-    ("1.20.6",  "neoforge"): ["1.20.6"],
-    ("1.21.1",  "neoforge"): ["1.21.1"],
-    ("1.21.3",  "neoforge"): ["1.21.2", "1.21.3"],
-    ("1.21.4",  "neoforge"): ["1.21.4"],
-    ("1.21.5",  "neoforge"): ["1.21.5"],
-    ("1.21.8",  "neoforge"): ["1.21.6", "1.21.7", "1.21.8"],
-    ("1.21.10", "neoforge"): ["1.21.9", "1.21.10"],
-    ("1.21.11", "neoforge"): ["1.21.11"],
-    ("26.1.2",  "neoforge"): ["26.1.2"],
-    ("26.2",    "neoforge"): ["26.2"],
-    ("26.3",    "neoforge"): ["26.3"],
-
-    # One JAR for MinecraftForge 1.20.1 and NeoForge 1.20.1 (built against Forge 47.1.3, the API
-    # NeoForge's 1.20.1 line froze at).
-    ("1.20.1",  "forge"):    ["1.20.1"],
-}
-
-
-# Loaders each JAR is tagged with. The Forge 1.20.1 JAR also runs on NeoForge 1.20.1.
-PUBLISH_LOADERS = {
-    "fabric": ["fabric"],
-    "neoforge": ["neoforge"],
-    "forge": ["forge", "neoforge"],
-}
-
-
-def game_versions_for(band: str, loader: str) -> list[str]:
-    """MC versions a given (band, loader) JAR is advertised for."""
-    return BAND_GAME_VERSIONS.get((band, loader), [band])
-
-
-# (band, loader) pairs built on a beta loader. These always publish as `beta`, whatever --type says,
-# so a stable release never advertises a JAR whose loader can still break underneath it.
-BETA_ONLY_BANDS = {
-    ("26.3", "neoforge"),  # NeoForge 26.3 has no stable build yet (26.3.0.x-beta)
-}
-
-
-def release_type_for(band: str, loader: str, requested: str) -> str:
-    """--type, downgraded to `beta` for bands whose loader is itself beta-only."""
-    if (band, loader) in BETA_ONLY_BANDS and requested == "release":
-        return "beta"
-    return requested
 
 # 1.20.1 - 1.20.4 run on JDK 17, 1.20.5 - 1.21.11 on JDK 21. The 26.x bands need JDK 25 but are tagged
 # "Java 21" because CurseForge's catalog has no "Java 25" yet (the StreamCraft/SlashLoot convention).
@@ -142,48 +85,6 @@ CURSEFORGE_ENVIRONMENTS = ["Client", "Server"]
 FABRIC_RELATIONS = {"projects": [{"slug": "fabric-api", "type": "requiredDependency"}]}
 
 
-def parse_filename(jar_path: Path) -> tuple[str, str, str]:
-    """
-    Parse a JAR filename into (mod_version, mc_band, loader).
-    Expected shape: slashrails-<ver>+mc<band>-<loader>.jar
-    """
-    name = jar_path.stem
-    m = re.match(r"^slashrails-([^+]+)\+mc([0-9.]+)-(fabric|neoforge|forge)$", name)
-    if not m:
-        raise ValueError(f"Cannot parse filename: {jar_path.name}")
-    return m.group(1), m.group(2), m.group(3)
-
-
-def discover_jars(release_dir: Path, mod_version: str) -> dict[tuple[str, str], Path]:
-    """Return {(mc_band, loader): jar_path} for the given mod version."""
-    found: dict[tuple[str, str], Path] = {}
-    for jar in sorted(release_dir.glob(f"slashrails-{mod_version}+mc*.jar")):
-        if jar.name.endswith("-sources.jar") or jar.name.endswith("-dev.jar"):
-            continue
-        try:
-            ver, band, loader = parse_filename(jar)
-        except ValueError as e:
-            print(f"  skip: {e}")
-            continue
-        if ver != mod_version:
-            continue
-        found[(band, loader)] = jar
-    return found
-
-
-def extract_changelog(changelog_path: Path, mod_version: str, full_file: bool) -> str:
-    if not changelog_path.exists():
-        return ""
-    text = changelog_path.read_text(encoding="utf-8")
-    if full_file:
-        return text.strip()
-    # CHANGELOG.md uses "## X.Y.Z — YYYY-MM-DD" heading format. Match the
-    # leading version after "## " optionally prefixed with "v".
-    pattern = rf"## v?{re.escape(mod_version)}\b.*?(?=\n## v?\d|\Z)"
-    m = re.search(pattern, text, re.DOTALL)
-    return m.group(0).strip() if m else ""
-
-
 def render_changelog(markdown_text: str, fmt: str) -> tuple[str, str]:
     """
     Returns (rendered, changelogType) for upload. CurseForge's "markdown"
@@ -192,9 +93,10 @@ def render_changelog(markdown_text: str, fmt: str) -> tuple[str, str]:
     """
     if fmt == "html":
         if _markdown is None:
-            print("WARN python-markdown not installed; install via 'pip install markdown'. "
-                  "Falling back to changelogType=text.")
-            return markdown_text, "text"
+            # Plain text shows the raw markup on CurseForge, and a file's changelog can't be fixed
+            # after upload without the dashboard: refuse rather than ship it.
+            raise SystemExit("ERR python-markdown not installed (pip install markdown); "
+                             "pass --changelog-format text to send plain text on purpose")
         # `tables` enables GFM-style tables (used heavily in our CHANGELOG).
         return _markdown.markdown(markdown_text, extensions=["tables", "fenced_code"]), "html"
     if fmt == "markdown":
@@ -345,20 +247,6 @@ def upload_band(
     return True
 
 
-def load_dotenv(path: Path) -> None:
-    """Minimal .env loader: KEY=VALUE per line, no quoting/expansion."""
-    if not path.exists():
-        return
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key, value = key.strip(), value.strip()
-        if key and value and key not in os.environ:
-            os.environ[key] = value
-
-
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--project-id", type=int, default=None,
@@ -376,8 +264,9 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true", help="Print metadata without uploading")
     args = p.parse_args()
 
-    project_root = Path(__file__).resolve().parent.parent
-    load_dotenv(project_root / ".env")
+    project_root = rb.PROJECT_ROOT
+    rb.load_dotenv()
+    tee = rb.Tee(f"curseforge-v{args.version}")
 
     token = os.environ.get("CURSEFORGE_TOKEN", "")
     if not token and not args.dry_run:
@@ -402,32 +291,14 @@ def main() -> int:
         print(f"ERR release dir not found: {release_dir}")
         return 1
 
-    found = discover_jars(release_dir, args.version)
-    if not found:
-        print(f"ERR no JARs found matching version {args.version} in {release_dir}")
-        return 1
-
-    if args.bands:
-        wanted = {b.strip() for b in args.bands.split(",")}
-        found = {k: v for k, v in found.items() if k[0] in wanted}
-        if not found:
-            print(f"ERR no bands matching --bands={args.bands}")
-            return 1
-
-    if args.loaders:
-        wanted_loaders = {l.strip().lower() for l in args.loaders.split(",")}
-        found = {k: v for k, v in found.items() if k[1] in wanted_loaders}
-        if not found:
-            print(f"ERR no files matching --loaders={args.loaders}")
-            return 1
-
-    print(f"Discovered {len(found)} file(s) for v{args.version}: "
+    # The whole release set must be there even for a partial run, so a retry can't go out from a
+    # folder holding some other build's jars.
+    found = rb.discover_jars(release_dir, args.version, strict=True)
+    found = rb.select(found, args.bands, args.loaders) if (args.bands or args.loaders) else found
+    print(f"{len(found)} file(s) for v{args.version}: "
           f"{[f'{b}-{l}' for b, l in sorted(found)]}")
 
-    full_file = (args.changelog_file != "CHANGELOG.md")
-    raw_changelog = extract_changelog(project_root / args.changelog_file, args.version, full_file)
-    if not raw_changelog:
-        print(f"WARN no changelog section found for v{args.version} in {args.changelog_file}")
+    raw_changelog = rb.read_changelog(project_root / args.changelog_file, args.version)
     changelog, changelog_type = render_changelog(raw_changelog, args.changelog_format)
     first_line = (raw_changelog.splitlines()[0] if raw_changelog else "")
     print(f"Changelog: {first_line} ({len(changelog)} chars, type={changelog_type})")
@@ -476,14 +347,18 @@ def main() -> int:
             ):
                 successes += 1
         except Exception as e:
-            print(f"  FAILED: {e}")
+            print(f"  FAILED {band}-{loader}: {e}")
             failures += 1
+            # Never retry a file here or in a rerun of the whole set: CurseForge may already hold it,
+            # and a duplicate upload is rejected and can cost the project its moderation whitelist.
+            print("  -> check the CurseForge dashboard before rerunning this band alone (--bands)")
         # Small stagger between uploads to be polite to the CF API.
         if not args.dry_run:
             time.sleep(0.5)
 
     skipped = len(found) - successes - failures
     print(f"\nDone - {successes} uploaded, {failures} failed, {skipped} skipped")
+    tee.close()
     return 1 if failures else 0
 
 
