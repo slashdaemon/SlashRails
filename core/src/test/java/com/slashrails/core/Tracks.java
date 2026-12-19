@@ -44,6 +44,101 @@ final class Tracks {
         return out;
     }
 
+    /** One step of a 3D walk: a plan direction and a height change of -1, 0 or +1. */
+    record Step(Dir dir, int dy) {
+        static Step flat(Dir d) {
+            return new Step(d, 0);
+        }
+    }
+
+    /**
+     * An open 3D walk from (0, 64, 0). A step up leaves from an ascending rail (the lower rail of a
+     * climb is the one that turns ascending, as in vanilla); a step down arrives on one.
+     */
+    static List<RailNode> open3(List<Step> steps) {
+        int n = steps.size() + 1;
+        Dir[] rise = new Dir[n];
+        for (int i = 0; i < steps.size(); i++) {
+            Step st = steps.get(i);
+            if (st.dy() > 0) rise[i] = st.dir();
+            if (st.dy() < 0) rise[i + 1] = st.dir().opposite();
+        }
+        List<RailNode> out = new ArrayList<>();
+        int x = 0, y = 64, z = 0;
+        for (int i = 0; i < n; i++) {
+            Dir back = i > 0 ? steps.get(i - 1).dir().opposite() : null;
+            Dir fwd = i < n - 1 ? steps.get(i).dir() : null;
+            if (back == null) back = fwd.opposite();
+            if (fwd == null) fwd = back.opposite();
+            out.add(new RailNode(x, y, z, back, fwd, rise[i]));
+            if (i < n - 1) {
+                x += steps.get(i).dir().dx;
+                y += steps.get(i).dy();
+                z += steps.get(i).dir().dz;
+            }
+        }
+        return out;
+    }
+
+    /** A closed 3D walk (must return to its start in plan and height). */
+    static List<RailNode> closed3(List<Step> steps) {
+        int n = steps.size();
+        Dir[] rise = new Dir[n];
+        for (int i = 0; i < n; i++) {
+            Step st = steps.get(i);
+            if (st.dy() > 0) rise[i] = st.dir();
+            if (st.dy() < 0) rise[(i + 1) % n] = st.dir().opposite();
+        }
+        List<RailNode> out = new ArrayList<>();
+        int x = 0, y = 64, z = 0;
+        for (int i = 0; i < n; i++) {
+            Dir back = steps.get((i - 1 + n) % n).dir().opposite();
+            Dir fwd = steps.get(i).dir();
+            out.add(new RailNode(x, y, z, back, fwd, rise[i]));
+            x += fwd.dx;
+            y += steps.get(i).dy();
+            z += fwd.dz;
+        }
+        if (x != 0 || y != 64 || z != 0) throw new IllegalStateException("walk does not close");
+        return out;
+    }
+
+    static List<Step> flat(Dir d, int k) {
+        List<Step> l = new ArrayList<>();
+        for (int i = 0; i < k; i++) l.add(Step.flat(d));
+        return l;
+    }
+
+    static List<Step> climb(Dir d, int k, int dy) {
+        List<Step> l = new ArrayList<>();
+        for (int i = 0; i < k; i++) l.add(new Step(d, dy));
+        return l;
+    }
+
+    @SafeVarargs
+    static List<Step> concat(List<Step>... parts) {
+        List<Step> l = new ArrayList<>();
+        for (List<Step> p : parts) l.addAll(p);
+        return l;
+    }
+
+    static List<Step> flat(List<Dir> walk) {
+        List<Step> l = new ArrayList<>();
+        for (Dir d : walk) l.add(Step.flat(d));
+        return l;
+    }
+
+    /** Flat, a ramp of {@code ramp} up, {@code top} flat, the same ramp down, flat. */
+    static List<Step> hill(int ramp, int top) {
+        return concat(flat(Dir.EAST, 8), climb(Dir.EAST, ramp, 1), flat(Dir.EAST, top), climb(Dir.EAST, ramp, -1),
+                flat(Dir.EAST, 8));
+    }
+
+    static List<Step> valley(int ramp, int bottom) {
+        return concat(flat(Dir.EAST, 8), climb(Dir.EAST, ramp, -1), flat(Dir.EAST, bottom), climb(Dir.EAST, ramp, 1),
+                flat(Dir.EAST, 8));
+    }
+
     static List<Dir> repeat(Dir d, int k) {
         List<Dir> l = new ArrayList<>();
         for (int i = 0; i < k; i++) l.add(d);

@@ -316,6 +316,23 @@ Needs S1.
     first).
 - **Run with:** testkit `core`; golden capture against the 0.3.1 tag.
 
+*Done (`SlopeFit`, `SmoothCurve` height profile).* What the code taught:
+- **`tangentAt` stays horizontal.** The mesh width and the cart's velocity are built from it;
+  `gradeAt` and `tangent3At` carry the height.
+- **Heights are read at each control point's projection onto the vanilla path,** not at the
+  sample it started from: plan smoothing slides points along the track near corners.
+- **A crest can only round by starting the climb early.** With the plateau dip held to 1/16, a
+  curve tangent to the ramp line can round over at most 1/8 block. So the lower bound is the
+  nearby floors less one block of fall per block of distance (1/16 under the ramp line near a
+  crest), continuous, so it never forces a kink. The profile is curvature-minimal within its bounds
+  (weak pull toward vanilla, an active set that holds and releases points at the bounds).
+- **Lift is allowed** on ramps and within 2.5 blocks of a climb's foot (0.5), within 1.5 blocks
+  past a crest (0.25), and 1/16 elsewhere, so plateaus don't float.
+- **A dense check refits** wherever the cubic between control points dips into the block it is
+  over.
+- **Result (JUnit report):** pitch changes 10–20 degrees per tick (0.4 blocks) on 1- to 10-block
+  ramps, against vanilla's 45 at once. Grade peaks at 1.2. Flat runs are bit-identical to 0.3.1.
+
 ### S3 — Detection and clearance
 
 Needs S2. The `Platform.railShape` hook and the `isSlope` rename set (§1.1a). Ascending exits in `RailGeometry`, the up/down walk in `RunDetector`, the new

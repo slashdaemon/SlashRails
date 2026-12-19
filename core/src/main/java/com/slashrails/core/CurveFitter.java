@@ -3,7 +3,8 @@ package com.slashrails.core;
 import java.util.List;
 
 /**
- * Fits a smooth curve over an ordered run of flat rails.
+ * Fits a smooth curve over an ordered run of rails. Runs with ascending rails are fitted by
+ * {@link SlopeFit}, which adds a height profile; this class fits the plan view.
  *
  * <p>The rail centres of a gentle staircase zigzag around the line the builder meant. A Whittaker
  * smoother (minimise curvature, i.e. squared second differences, while staying near the centres) turns
@@ -28,8 +29,8 @@ public final class CurveFitter {
     /** Curvature weight. Higher = smoother, bounded by {@link #TOLERANCE}. */
     static final double LAMBDA = 3000.0;
 
-    private static final double PINNED = -1.0;
-    private static final int REWEIGHT_ROUNDS = 40;
+    static final double PINNED = -1.0;
+    static final int REWEIGHT_ROUNDS = 40;
 
     private CurveFitter() {
     }
@@ -50,8 +51,24 @@ public final class CurveFitter {
      *              tunnel, a lamp beside the track); null means every rail has room
      */
     public static SmoothCurve fit(List<RailNode> nodes, boolean closed, boolean[] tight) {
+        return fit(nodes, closed, tight, null);
+    }
+
+    /**
+     * @param lowHeadroom per rail, true where a block sits just above the cart's top (a 1-high
+     *                    tunnel): a curve over a valley may lift less there; null means none
+     */
+    public static SmoothCurve fit(List<RailNode> nodes, boolean closed, boolean[] tight, boolean[] lowHeadroom) {
         validate(nodes, closed);
         if (tight != null && tight.length != nodes.size()) throw new IllegalArgumentException("tight[] length");
+        if (lowHeadroom != null && lowHeadroom.length != nodes.size()) {
+            throw new IllegalArgumentException("lowHeadroom[] length");
+        }
+        // A run with no ascending rail takes exactly the 0.3.x path below: flat curves stay
+        // bit-identical, which saved runs and server/client determinism rely on (GoldenCurves).
+        for (RailNode r : nodes) {
+            if (r.ascending()) return SlopeFit.fit(nodes, closed, tight, lowHeadroom);
+        }
         int n = nodes.size();
 
         Pt[] centres = new Pt[n];
@@ -160,11 +177,11 @@ public final class CurveFitter {
         return out;
     }
 
-    private static Pt edge(Pt centre, Dir out) {
+    static Pt edge(Pt centre, Dir out) {
         return offset(centre, out, 0.5);
     }
 
-    private static Pt offset(Pt p, Dir d, double k) {
+    static Pt offset(Pt p, Dir d, double k) {
         return new Pt(p.x() + d.dx * k, p.y(), p.z() + d.dz * k);
     }
 
@@ -180,12 +197,18 @@ public final class CurveFitter {
             RailNode a = nodes.get(i);
             RailNode b = nodes.get((i + 1) % n);
             int dx = b.x() - a.x(), dz = b.z() - a.z();
-            if (Math.abs(dx) + Math.abs(dz) != 1 || a.y() != b.y()) {
-                throw new IllegalArgumentException("rails " + i + " and " + (i + 1) + " are not flat neighbours");
+            if (Math.abs(dx) + Math.abs(dz) != 1) {
+                throw new IllegalArgumentException("rails " + i + " and " + (i + 1) + " are not neighbours");
             }
             Dir d = Dir.of(dx, dz);
             if (!a.hasExit(d) || !b.hasExit(d.opposite())) {
                 throw new IllegalArgumentException("rails " + i + " and " + (i + 1) + " are not connected");
+            }
+            // Vanilla's RailState rule: the rail beyond an ascending rail's high exit is one block up;
+            // a rail reached through an ascending rail's low exit is one block down from it.
+            int rise = (a.rise() == d ? 1 : 0) - (b.rise() == d.opposite() ? 1 : 0);
+            if (b.y() - a.y() != rise) {
+                throw new IllegalArgumentException("rails " + i + " and " + (i + 1) + " are at the wrong heights");
             }
         }
     }
@@ -196,7 +219,7 @@ public final class CurveFitter {
      * with weight {@link #PINNED} meaning "fixed at target". Afterwards, points outside the tolerance
      * tube around {@code tube} are re-weighted and the system is re-solved.
      */
-    private static Pt[] smooth(Pt[] target, double[] w, boolean cyclic, Pt[] tube, double[] tol) {
+    static Pt[] smooth(Pt[] target, double[] w, boolean cyclic, Pt[] tube, double[] tol) {
         int m = target.length;
         double[] tx = new double[m], tz = new double[m];
         for (int i = 0; i < m; i++) {
@@ -205,8 +228,8 @@ public final class CurveFitter {
         }
         double[] x = tx.clone(), z = tz.clone();
         for (int round = 0; round < REWEIGHT_ROUNDS; round++) {
-            x = solve(tx, w, cyclic, x);
-            z = solve(tz, w, cyclic, z);
+            x = solve(tx, w, cyclic, x, LAMBDA);
+            z = solve(tz, w, cyclic, z, LAMBDA);
             boolean outside = false;
             for (int i = 0; i < m; i++) {
                 if (w[i] == PINNED) continue;
@@ -232,7 +255,7 @@ public final class CurveFitter {
     }
 
     /** Conjugate gradient on the free (non-pinned) unknowns of {@code (W + LAMBDA D^T D) p = W t}. */
-    private static double[] solve(double[] t, double[] w, boolean cyclic, double[] warm) {
+    static double[] solve(double[] t, double[] w, boolean cyclic, double[] warm, double lambda) {
         int m = t.length;
         // Right-hand side: W t, minus the operator applied to the pinned values (moved across).
         double[] pinnedOnly = new double[m];
@@ -240,17 +263,17 @@ public final class CurveFitter {
         double[] pinnedTerm = applyDtD(pinnedOnly, cyclic);
         double[] b = new double[m];
         for (int i = 0; i < m; i++) {
-            if (w[i] != PINNED) b[i] = w[i] * t[i] - LAMBDA * pinnedTerm[i];
+            if (w[i] != PINNED) b[i] = w[i] * t[i] - lambda * pinnedTerm[i];
         }
 
         double[] x = new double[m];
         for (int i = 0; i < m; i++) x[i] = w[i] == PINNED ? 0 : warm[i];
-        double[] r = sub(b, apply(x, w, cyclic));
+        double[] r = sub(b, apply(x, w, cyclic, lambda));
         double[] p = r.clone();
         double rr = dot(r, r);
         double bb = Math.max(dot(b, b), 1e-30);
         for (int it = 0; it < 4 * m + 200 && rr > 1e-22 * bb; it++) {
-            double[] ap = apply(p, w, cyclic);
+            double[] ap = apply(p, w, cyclic, lambda);
             double alpha = rr / dot(p, ap);
             for (int i = 0; i < m; i++) {
                 x[i] += alpha * p[i];
@@ -266,20 +289,20 @@ public final class CurveFitter {
     }
 
     /** (W + LAMBDA D^T D) v restricted to free unknowns (pinned entries of v are treated as 0). */
-    private static double[] apply(double[] v, double[] w, boolean cyclic) {
+    private static double[] apply(double[] v, double[] w, boolean cyclic, double lambda) {
         int m = v.length;
         double[] free = new double[m];
         for (int i = 0; i < m; i++) free[i] = w[i] == PINNED ? 0 : v[i];
         double[] dtd = applyDtD(free, cyclic);
         double[] out = new double[m];
         for (int i = 0; i < m; i++) {
-            if (w[i] != PINNED) out[i] = w[i] * free[i] + LAMBDA * dtd[i];
+            if (w[i] != PINNED) out[i] = w[i] * free[i] + lambda * dtd[i];
         }
         return out;
     }
 
     /** D^T D v, where D takes second differences (rows 1..m-2 open, all rows cyclic). */
-    private static double[] applyDtD(double[] v, boolean cyclic) {
+    static double[] applyDtD(double[] v, boolean cyclic) {
         int m = v.length;
         double[] d = new double[m];
         double[] out = new double[m];

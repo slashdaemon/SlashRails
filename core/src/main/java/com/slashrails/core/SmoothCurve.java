@@ -9,6 +9,11 @@ package com.slashrails.core;
  *
  * <p>Each member rail owns a contiguous interval of {@code s}; walking {@code s} forward visits every
  * rail once, in order ({@link #railIndexAt}).
+ *
+ * <p>A curve over ascending rails also has a height profile: the plan curve runs at y = 0 (so
+ * {@code s} is <em>plan</em> arc length, the distance vanilla moves a cart by on a slope), and
+ * {@link #pointAt} takes y from a monotone cubic through the fitted heights. A flat curve has none and
+ * behaves exactly as in 0.3.x.
  */
 public final class SmoothCurve {
 
@@ -24,8 +29,19 @@ public final class SmoothCurve {
     private final Pt[] anchors; // midpoint of the vanilla path across each rail
     private final double[] railStart; // s at which each rail's interval starts
     private final double[] railEnd;
+    // Height profile (null on a flat curve): height, s and dh/ds at each control point, and the
+    // height at each arc-length sample.
+    private final double[] ctrlH;
+    private final double[] ctrlS;
+    private final double[] ctrlD;
+    private final double[] lutH;
 
     private SmoothCurve(boolean closed, Pt[] p, Pt[] tan, Pt[] centres, Pt[] anchors) {
+        this(closed, p, tan, centres, anchors, null, 0, 0);
+    }
+
+    private SmoothCurve(boolean closed, Pt[] p, Pt[] tan, Pt[] centres, Pt[] anchors, double[] heights,
+                        double startGrade, double endGrade) {
         this.closed = closed;
         this.p = p;
         this.tan = tan;
@@ -44,6 +60,18 @@ public final class SmoothCurve {
             prev = cur;
         }
         length = lutS[samples];
+
+        if (heights != null) {
+            int m = p.length;
+            ctrlH = heights.clone();
+            ctrlS = new double[m];
+            for (int k = 0; k < m; k++) ctrlS[k] = lutS[Math.min(samples, k * SAMPLES_PER_SEGMENT)];
+            ctrlD = slopes(ctrlH, ctrlS, closed, length, startGrade, endGrade);
+            lutH = new double[samples + 1];
+            for (int j = 0; j <= samples; j++) lutH[j] = height(lutS[j], false);
+        } else {
+            ctrlH = ctrlS = ctrlD = lutH = null;
+        }
 
         int n = centres.length;
         double[] sc = new double[n];
@@ -85,6 +113,25 @@ public final class SmoothCurve {
         return new SmoothCurve(closed, ctrl, tan, centres, anchors);
     }
 
+    /** A curve with a height profile: {@code ctrl} lies at y = 0, {@code heights} per control point. */
+    static SmoothCurve buildSloped(Pt[] ctrl, Pt startTangent, Pt endTangent, boolean closed, Pt[] centres,
+                                   Pt[] anchors, double[] heights, double startGrade, double endGrade) {
+        int m = ctrl.length;
+        Pt[] tan = new Pt[m];
+        for (int i = 0; i < m; i++) {
+            if (!closed && i == 0) {
+                tan[i] = startTangent.normalize();
+            } else if (!closed && i == m - 1) {
+                tan[i] = endTangent.normalize();
+            } else {
+                Pt before = ctrl[i].sub(ctrl[(i - 1 + m) % m]).normalize();
+                Pt after = ctrl[(i + 1) % m].sub(ctrl[i]).normalize();
+                tan[i] = before.add(after).normalize();
+            }
+        }
+        return new SmoothCurve(closed, ctrl, tan, centres, anchors, heights, startGrade, endGrade);
+    }
+
     // ---- queries -------------------------------------------------------------------------
 
     public boolean closed() {
@@ -124,13 +171,44 @@ public final class SmoothCurve {
 
     public Pt pointAt(double s) {
         double[] st = locate(normalize(s));
-        return evalSegment((int) st[0], st[1]);
+        Pt q = evalSegment((int) st[0], st[1]);
+        if (ctrlH == null) return q;
+        return new Pt(q.x(), height(normalize(s), false), q.z());
     }
 
-    /** Unit tangent in the direction of increasing {@code s}. */
+    /**
+     * Unit tangent in the direction of increasing {@code s}, <em>in plan view</em> (y is 0 on a sloped
+     * curve too): the track's width and a cart's horizontal velocity are built from it.
+     */
     public Pt tangentAt(double s) {
         double[] st = locate(normalize(s));
         return derivSegment((int) st[0], st[1]).normalize();
+    }
+
+    int controlCount() {
+        return p.length;
+    }
+
+    /** The control point at or before {@code s} (whose height segment contains it). */
+    int controlIndexAt(double s) {
+        return Math.min(p.length - 1, sampleIndex(s) / SAMPLES_PER_SEGMENT);
+    }
+
+    /** Whether the curve has a height profile (it runs over ascending rails). */
+    public boolean sloped() {
+        return ctrlH != null;
+    }
+
+    /** dh/ds: the climb per block of plan distance in the direction of increasing {@code s}. 0 when flat. */
+    public double gradeAt(double s) {
+        return ctrlH == null ? 0 : height(normalize(s), true);
+    }
+
+    /** Unit tangent in 3D, along increasing {@code s}. */
+    public Pt tangent3At(double s) {
+        Pt t = tangentAt(s);
+        if (ctrlH == null) return t;
+        return new Pt(t.x(), gradeAt(s), t.z()).normalize();
     }
 
     /** The rail whose interval contains {@code s}. */
@@ -154,7 +232,9 @@ public final class SmoothCurve {
     }
 
     /**
-     * Arc length of the curve point nearest to (x, z) — y is ignored, the curve is followed in plan view.
+     * Arc length of the curve point nearest to (x, z). A flat curve ignores y (it is followed in plan
+     * view); a sloped one measures in 3D, so where a run passes over itself (a spiral) each turn is
+     * told apart by height.
      *
      * @param hint   a previous {@code s} to search around, or {@code NaN} to search the whole curve
      * @param window how far either side of {@code hint} to search, in blocks
@@ -184,6 +264,10 @@ public final class SmoothCurve {
             Pt q = sampleAt(j);
             double dx = q.x() - x, dz = q.z() - z;
             double d = dx * dx + dz * dz;
+            if (ctrlH != null) {
+                double dy = lutH[j] - y;
+                d += dy * dy;
+            }
             if (d < bestD) {
                 bestD = d;
                 best = j;
@@ -197,20 +281,20 @@ public final class SmoothCurve {
         if (closed && best == samples) b = length + lutS[1];
         final double g = 0.6180339887498949;
         double c = b - g * (b - a), d = a + g * (b - a);
-        double fc = dist2(c, x, z), fd = dist2(d, x, z);
+        double fc = dist2(c, x, y, z), fd = dist2(d, x, y, z);
         for (int it = 0; it < 40; it++) {
             if (fc < fd) {
                 b = d;
                 d = c;
                 fd = fc;
                 c = b - g * (b - a);
-                fc = dist2(c, x, z);
+                fc = dist2(c, x, y, z);
             } else {
                 a = c;
                 c = d;
                 fc = fd;
                 d = a + g * (b - a);
-                fd = dist2(d, x, z);
+                fd = dist2(d, x, y, z);
             }
         }
         return normalize((a + b) / 2);
@@ -245,10 +329,88 @@ public final class SmoothCurve {
         return midpointForwardStatic(a, b, length);
     }
 
-    private double dist2(double s, double x, double z) {
+    private double dist2(double s, double x, double y, double z) {
         Pt q = pointAt(s);
         double dx = q.x() - x, dz = q.z() - z;
-        return dx * dx + dz * dz;
+        if (ctrlH == null) return dx * dx + dz * dz;
+        double dy = q.y() - y;
+        return dx * dx + dz * dz + dy * dy;
+    }
+
+    /** Height (or its derivative) at an in-domain {@code s}: cubic Hermite between control points. */
+    private double height(double s, boolean derivative) {
+        int m = ctrlH.length;
+        int lo = 0, hi = m - 1;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (ctrlS[mid] <= s) lo = mid;
+            else hi = mid - 1;
+        }
+        int k = lo;
+        if (!closed && k >= m - 1) k = m - 2;
+        int k1 = (k + 1) % m;
+        double s0 = ctrlS[k], s1 = k + 1 < m ? ctrlS[k + 1] : length;
+        double dt = s1 - s0;
+        if (dt <= 0) return derivative ? ctrlD[k] : ctrlH[k];
+        double t = Math.max(0, Math.min(1, (s - s0) / dt));
+        double h0 = ctrlH[k], h1 = ctrlH[k1], m0 = ctrlD[k] * dt, m1 = ctrlD[k1] * dt;
+        double t2 = t * t, t3 = t2 * t;
+        if (derivative) {
+            double d00 = 6 * t2 - 6 * t, d10 = 3 * t2 - 4 * t + 1, d01 = -6 * t2 + 6 * t, d11 = 3 * t2 - 2 * t;
+            return (h0 * d00 + m0 * d10 + h1 * d01 + m1 * d11) / dt;
+        }
+        double h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        return h0 * h00 + m0 * h10 + h1 * h01 + m1 * h11;
+    }
+
+    /**
+     * Fritsch–Carlson slopes for a monotone cubic through (s_k, h_k): no overshoot between control
+     * points, so heights stay inside the bounds the fitter enforced at them. Open ends take the given
+     * grades (the vanilla grade of the end rail).
+     */
+    private static double[] slopes(double[] h, double[] s, boolean closed, double length, double g0, double g1) {
+        int m = h.length;
+        int segs = closed ? m : m - 1;
+        double[] delta = new double[segs];
+        for (int k = 0; k < segs; k++) {
+            double ds = (k + 1 < m ? s[k + 1] : length) - s[k];
+            delta[k] = ds > 0 ? (h[(k + 1) % m] - h[k]) / ds : 0;
+        }
+        double[] d = new double[m];
+        for (int k = 0; k < m; k++) {
+            if (!closed && k == 0) {
+                d[k] = g0;
+            } else if (!closed && k == m - 1) {
+                d[k] = g1;
+            } else {
+                double a = delta[(k - 1 + segs) % segs], b = delta[k % segs];
+                d[k] = a * b <= 0 ? 0 : (a + b) / 2;
+            }
+        }
+        for (int k = 0; k < segs; k++) {
+            int k1 = (k + 1) % m;
+            if (delta[k] == 0) {
+                if (closed || k > 0) d[k] = 0;
+                if (closed || k1 < m - 1) d[k1] = 0;
+                continue;
+            }
+            double a = d[k] / delta[k], b = d[k1] / delta[k];
+            if (a < 0) {
+                d[k] = 0;
+                a = 0;
+            }
+            if (b < 0) {
+                d[k1] = 0;
+                b = 0;
+            }
+            double r = a * a + b * b;
+            if (r > 9) {
+                double tau = 3 / Math.sqrt(r);
+                d[k] = tau * a * delta[k];
+                d[k1] = tau * b * delta[k];
+            }
+        }
+        return d;
     }
 
     private int sampleIndex(double s) {
