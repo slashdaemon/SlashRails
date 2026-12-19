@@ -464,6 +464,13 @@ set: 1.20.1 Forge, 1.21.1 Fabric/NeoForge, 1.21.5+ Fabric, 1.21.11 (gizmos) and 
 client windows: ask first. Then `prodtest --all` as the release gate, and `server-only` on 26.2
 Fabric with a vanilla client.
 
+*Checkpoint.* Run on the S8 tree (before S9): `core`, `golden check`, `build all` (28 jars) and
+`selftest all` on 15 bands, all 25/25 (1.20.1 Fabric and Forge through 1.21.5 Fabric, every
+loader line). The remaining bands, `prodtest`, `visual`, `persist` and `downgrade` ran once on the
+S9 tree instead (below), since S9 changes the same code. New on the way: the testkit's `review`
+verb cuts the shareable video (Mojang screen to just before the window closes, cropped to the game
+window); the tunnel fixture's roof was fixed so vanilla can ride it (S7 note).
+
 ### S9 — Ramps inside plan curves: diagonal climbs and spirals
 
 Needs S8. Part of the first release (D2): diagonal climbs and spirals are what players build
@@ -476,6 +483,40 @@ first.
 - Fixtures: diagonal climb, helix with y-aware projection, S-curve with a ramp in the middle.
 - Tested with the testkit: `core`, `selftest all`, `visual` (ask first) and `prodtest`, the
   same gates as S8.
+
+*Done.* What changed on the way:
+- **Ramps are fitted freely in plan.** The "ascending rails are tight" rule is gone; on a diagonal
+  climb the curve now turns no more sharply than on the same staircase laid flat (JUnit), and a
+  ridden cart turns about 2 degrees a tick where vanilla turns about 70.
+- **On sloped runs the swept cart box replaces the side check.** The flat-run check (any solid block
+  in the 3x3 around a rail) marks rails tight on a guess, and around sloped track it guesses wrong:
+  supports, pillars and the lap of a spiral above or below are near the track without being in the
+  cart's way. A pillar beside a helix's lower lap made a stretch of an arc tight, and a tight arc is
+  a zigzag (a 40-degree turn in one tick). Now the run is fitted and a cart box (0.98 x 0.7, 3 cm
+  narrower a side, its floor where the ride puts it) is swept along the curve every 0.25 blocks;
+  rails where it hits a block, and their neighbours, become tight and the run is refitted, up to
+  three times. Flat runs keep the 0.3.x check, so their curves don't change. Low headroom is
+  checked as before.
+- **The height profile against plan arc length** means a point where the curve cuts an arc just
+  before a ramp can sit up to 0.15 over the lift bound measured in its column (JUnit slack).
+- **Fixtures:** `diagonalClimb` (corner, ramp, corner, climbing north-east), `helixDown` (four
+  sides with a ramp each, radius-4 arcs, laps four blocks apart; the last lap leaves south, since
+  an exit east would run too close under the first side), `sCurveRamp`; in JUnit, `testtrack
+  climb|helix|rampcurve` and three self-test cases with turn limit 8, pitch limit 12 and speed
+  parity. The helix is built higher when it would reach bedrock, and stands on single support
+  blocks: under full pillars a vanilla cart scrapes the pillar beside its lower lap and loses
+  speed (vanilla 0.575 against smoothed 0.723 at the end), which is the fixture, not the ride; on
+  single blocks the two end within 0.01. The finish check now also needs the end rail's height (a
+  helix passes over its own exit).
+- First run, 1.21.1 Fabric: diagonal climb turn 2.1 deg/tick (vanilla 71.5), pitch change 6.3
+  (vanilla 32.5), end speed 0.303 vs 0.277; helix 4.5 (85.1), 11.3 (43.3), 0.716 vs 0.723;
+  S-curve with a ramp 2.9 (79.8), 7.1 (44.2), 0.321 vs 0.315.
+- Gates on the S9 tree: `core` 49 tests and `golden check` pass; `build all` 28 jars; `selftest
+  all` 28/28 bands, 28/28 cases each; `prodtest --all` 30/30, including 26.2 Fabric server-only
+  (log line, AutoHost pack); `persist` on Fabric and NeoForge; `downgrade` (0.3.1 loads the world,
+  keeps the flat run, ignores the sloped one); `visual default` 6/6 bands, 23 shots each, recorded
+  and cut into a review video. The ramp tool-preview shot first aimed from out of reach (no target,
+  no preview); it now aims from 4 blocks and shows the preview over the hill.
 
 ### S10 — Docs and release
 

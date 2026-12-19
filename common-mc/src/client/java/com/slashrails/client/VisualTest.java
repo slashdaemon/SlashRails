@@ -171,8 +171,9 @@ public final class VisualTest {
         // Eye 1.62 above the feet; aim at the rail at (14, -60, 10) on the straight approach.
         view(10, "f-tool-preview", 11.5, -57.5, 10.5, -90, 58);
         // ...and at the vanilla hill's ramp (G): the preview follows the run over the hill.
-        // Eye at y -55.88: pitch 31 meets the middle ramp rail (19, -59) inside its half-block hitbox.
-        view(10, "k-tool-preview-ramp", 14.5, -57.5, 120.5, -90, 31);
+        // Eye at y -55.88, x 16.5: pitch 42 meets the middle ramp rail (19, -59) inside its half-block
+        // hitbox about 4 blocks away (further is out of reach and targets nothing).
+        view(10, "k-tool-preview-ramp", 16.5, -57.5, 120.5, -90, 42);
         step(40, mc::stop);
     }
 
