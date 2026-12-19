@@ -22,6 +22,7 @@ screenshots, decompiled sources).
     py -3 scripts/testkit.py golden capture [--ref v0.3.1]   flat-curve dump from a release tag -> core/src/test/resources/golden/
     py -3 scripts/testkit.py golden check                    GoldenCurves on the working tree
     py -3 scripts/testkit.py collect [run]                   fetch a run folder again
+    py -3 scripts/testkit.py review [run] [--crop W:H:X:Y]   on this PC: shareable review video of a visual run's recordings
     py -3 scripts/testkit.py clean [--keep-lease]            stop what the testkit started, delete build output, release the lease
 
 Options: --node <name> (a fleet node; default from testkit/config.json), --no-sync.
@@ -193,7 +194,7 @@ class Remote:
 
 def orchestrate(argv: list[str]) -> int:
     verbs = {"doctor", "sync", "jdks", "core", "build", "selftest", "visual", "persist", "downgrade", "mp", "prodtest",
-             "server-only", "decompile", "golden", "collect", "clean"}
+             "server-only", "decompile", "golden", "collect", "clean", "review"}
     argv = list(argv)
     if not argv or argv[0] not in verbs:
         print(__doc__)
@@ -216,10 +217,14 @@ def orchestrate(argv: list[str]) -> int:
         return False
 
     node_name = opt("--node", CFG["default_node"])
+    opt_crop = opt("--crop")
     no_sync = flag("--no-sync")
     yes = flag("--yes")
     keep_lease = flag("--keep-lease")
     verb, rest = argv[0], argv[1:]
+
+    if verb == "review":
+        return review(rest[0] if rest else None, opt_crop or CFG.get("review_crop", REVIEW_CROP))
 
     if verb in ("visual", "mp") and not yes:
         die(f"`{verb}` opens a Minecraft client window on {node_name}. Ask the owner, then re-run with --yes.")
@@ -289,6 +294,104 @@ def orchestrate(argv: list[str]) -> int:
                 shutil.copy2(dumps[0], dest)
                 log(f"golden dump -> {dest.relative_to(ROOT)} (commit it)")
     return rc
+
+
+# Review videos (this PC, ffmpeg only): the raw recordings show the node's desktop (menu bar, the
+# Claude app, the Tailscale menu), so only a cropped and trimmed cut is ever shared.
+REVIEW_CROP = "948:560:486:324"  # the game window in mbp's 1920x1240 recording
+
+
+def ffmpeg_bin() -> str:
+    env = os.environ.get("FFMPEG")
+    if env:
+        return env
+    for cand in (Path.home() / "tools" / "ffmpeg" / "bin" / "ffmpeg.exe", Path.home() / "tools" / "ffmpeg" / "ffmpeg.exe"):
+        if cand.exists():
+            return str(cand)
+    found = shutil.which("ffmpeg")
+    if not found:
+        die("ffmpeg not found: set FFMPEG or install it under ~/tools/ffmpeg")
+    return found
+
+
+def cut_points(ff: str, video: Path, crop: str) -> tuple[float, float] | None:
+    """Start at the red Mojang screen; end just before the window closes. The close is the last
+    drop from a lit frame to near black: after it the desktop shows through (on mbp the Tailscale
+    menu, with machine names and IPs, at about the brightness of a game frame), so brightness alone
+    can't find the end."""
+    r = subprocess.run([ff, "-v", "error", "-i", str(video), "-vf",
+                        f"crop={crop},fps=4,signalstats,metadata=print:file=-", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    frames: list[tuple[float, float, float]] = []  # (t, YAVG, VAVG)
+    t = y = None
+    for line in r.stdout.splitlines():
+        if "pts_time:" in line:
+            t = float(line.split("pts_time:")[1].split()[0])
+            y = None
+        elif "lavfi.signalstats.YAVG=" in line:
+            y = float(line.split("=")[1])
+        elif "lavfi.signalstats.VAVG=" in line and t is not None and y is not None:
+            frames.append((t, y, float(line.split("=")[1])))
+    start = next((f[0] for f in frames if f[2] > 170 and f[1] > 40), None)
+    if start is None:
+        return None
+    end = None
+    for prev, cur in zip(frames, frames[1:]):
+        if prev[0] > start and cur[1] < 40 and prev[1] - cur[1] > 50:
+            end = prev[0] - 0.25
+    if end is None or end <= start:
+        return None
+    return start, end
+
+
+def review(run: str | None, crop: str) -> int:
+    base = ROOT / "build" / "testkit"
+    if run:
+        folder = Path(run) if Path(run).is_dir() else base / run
+    else:
+        runs = sorted(p for p in base.glob("*-visual") if any(p.glob("visual-*.mp4")))
+        if not runs:
+            die("no visual run with recordings under build/testkit/")
+        folder = runs[-1]
+    videos = sorted(folder.glob("visual-*.mp4"))
+    if not videos:
+        die(f"no visual-*.mp4 in {folder}")
+    ff = ffmpeg_bin()
+    font = "C\\:/Windows/Fonts/arialbd.ttf" if os.name == "nt" else "/System/Library/Fonts/Helvetica.ttc"
+    inputs: list[str] = []
+    parts: list[str] = []
+    total = 0.0
+    for v in videos:
+        band = v.stem[len("visual-"):]
+        cut = cut_points(ff, v, crop)
+        if not cut:
+            log(f"{band}: no Mojang screen / game frames found, skipped")
+            continue
+        s0, s1 = cut
+        total += s1 - s0
+        log(f"{band}: {s0:.2f}s to {s1:.2f}s")
+        i = len(inputs) // 2
+        inputs += ["-i", str(v)]
+        parts.append(f"[{i}:v]trim=start={s0}:end={s1},setpts=PTS-STARTPTS,crop={crop},fps=30,"
+                     f"drawtext=fontfile='{font}':text='{band}':x=w-tw-12:y=h-th-12:fontsize=22:"
+                     f"fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=6[v{i}]")
+    if not parts:
+        return 1
+    n = len(parts)
+    graph = ";".join(parts) + ";" + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[out]"
+    out = folder / "slashrails-visual-review.mp4"
+    rc = subprocess.run([ff, "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[out]",
+                         "-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p",
+                         "-movflags", "+faststart", str(out)]).returncode
+    if rc != 0 or not out.exists():
+        log("ffmpeg failed")
+        return 1
+    sheet = folder / "review-sheet.jpg"
+    subprocess.run([ff, "-v", "error", "-y", "-i", str(out), "-vf", f"fps=1/3,scale=240:-1,tile=6x{max(1, -(-int(total) // 18))}",
+                    "-frames:v", "1", str(sheet)])
+    log(f"review video: {out} ({out.stat().st_size / 2**20:.1f} MiB)")
+    log(f"contact sheet: {sheet} (check it before sharing the video)")
+    return 0
 
 
 # =====================================================================================================

@@ -30,6 +30,7 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `server-only` | `prodtest 26.2-fabric` (Polymer build). The vanilla-client join check stays manual (`docs/PLAN-server-only.md`). |
 | `decompile <band…\|default> [--class A,B]` | `genSources` (Fabric) or `createMinecraftArtifacts` (NeoForge/Forge), then extracts the named classes (default: the slope classes in `config.json`) to `src/<band>/`. |
 | `collect [run]` | Fetches a run folder; if that job is still running it follows its console until it ends. |
+| `review [run] [--crop W:H:X:Y]` | On this PC, no node: the shareable review video of a visual run (see "Sharing visual-test videos"). |
 | `clean [--keep-lease]` | Stops processes started from `~/srtk`, `gradlew --stop`, deletes build output, run folders and test worlds under `~/srtk/SlashRails` and the node's run folders, reports the space freed, and releases the lease. Keeps `~/.gradle`, `~/srtk/jdks` and the synced tree. |
 
 Jobs run **detached** on the node (`nohup`), and the orchestrator only follows their console. If
@@ -37,7 +38,7 @@ your side stops (a tool time limit: `selftest all` takes about 3 hours cold), th
 finishes on the node: run `collect <run>` (the id is printed at the start) to wait for it and
 fetch it. Don't start a second job meanwhile: the node lock refuses it.
 
-Every verb except `doctor`, `collect` and `clean` syncs the working tree first (tracked and
+Every verb except `doctor`, `collect`, `clean` and `review` syncs the working tree first (tracked and
 untracked, `.gitignore` respected; HEAD, the index and GitHub are untouched). Results land in
 `SlashRails/build/testkit/<run>/`: `report.txt`, `report.json`, logs, test XML, screenshots,
 decompiled sources.
@@ -62,9 +63,12 @@ decompiled sources.
 
 The raw recordings show the whole desktop: the node's menu bar, the Claude app (the owner's account)
 and, before the game window opens, the Tailscale menu with machine names and IPs. Never share a raw
-`visual-*.mp4`. For review, crop to the game window and trim to the game: each clip starts at the
-red Mojang screen and ends before the window closes. Find both cut points per band with `ffmpeg`
-`signalstats`, then crop, label and concatenate them (x264 CRF 23; six bands come to about 17 MB). Check
-a contact sheet of the result before sending it. On mbp the game window is at `crop=948:560:486:324`
-of the 1920x1240 recording.
+`visual-*.mp4`. Make the shareable cut on this PC with `py -3 scripts/testkit.py review [run]`
+(ffmpeg from `FFMPEG`, `~/tools/ffmpeg` or PATH). Per band it starts at the red Mojang screen and
+ends a quarter second before the window closes (the last drop from a lit frame to near black: the
+desktop behind it is about as bright as a game frame, so brightness alone can't find the end). It
+crops to the game window (`--crop`, default `948:560:486:324`, mbp's game window in its 1920x1240
+recording), labels each band, joins them into `slashrails-visual-review.mp4` (x264 CRF 23) and
+writes `review-sheet.jpg`, one frame every 3 s. Check the sheet before sending the video: no frame
+may show the desktop.
 
