@@ -408,6 +408,15 @@ the same call in every band.
 Needs S2 and S4. The `CartPose` slot lookup, `TrackMesh` normals per loader variant (Fabric
 `FabricQuads`, NeoForge/Forge model wrappers), and an overlay check.
 
+*Done.* `CartPose` finds a cart on a sloped run by its slot at y, y-1 or y+1 (a cart on a ramp sits
+up to a block over its rail), bounds the vertical offset at 1.5 like the ride, and extends past a
+sloped open end along the end grade, so the model pitches with the curve. Every loader's rail model
+wrapper already wraps all `BaseRailBlock` states, ascending ones included, and `TrackMesh` takes y
+from the curve, so no mesh change was needed. Shading on the tilted quads (tagged `UP`, like
+vanilla's 45° faces) looks right, so per-loader normals stayed out. The visual test (1.21.1 Fabric,
+recorded) has eight slope shots: the vanilla and smoothed hill side on, a crest close-up, a valley,
+three ride frames over the hill, and the tool preview on a ramp.
+
 ### S7 — Self-test fixtures and criteria
 
 Needs S3, S5 and S6.

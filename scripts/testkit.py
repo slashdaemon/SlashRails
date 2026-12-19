@@ -53,6 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CFG = json.loads((ROOT / "testkit" / "config.json").read_text(encoding="utf-8"))
 NESTED = ("26.1.2", "26.2", "26.3")
+VISUAL_SHOTS = 19  # screenshots VisualTest takes per band (11 flat + 8 slope)
 
 
 def log(msg: str) -> None:
@@ -722,7 +723,7 @@ def v_visual(run: Run, names: list[str]) -> int:
         dest.mkdir(parents=True, exist_ok=True)
         for s in shots:
             shutil.copy2(s, dest / s.name)
-        run.add(f"visual {b}", rc == 0 and len(shots) >= 11, f"{len(shots)} screenshots", time.time() - t)
+        run.add(f"visual {b}", rc == 0 and len(shots) >= VISUAL_SHOTS, f"{len(shots)} screenshots", time.time() - t)
     return run.finish()
 
 

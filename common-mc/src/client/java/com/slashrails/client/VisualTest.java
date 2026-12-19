@@ -131,10 +131,33 @@ public final class VisualTest {
         shot(12, "e-ride-3");
         cmd(20, "ride @s dismount", "kill @e[type=minecart]", "gamemode creative");
         step(2, () -> mc.options.setCameraType(CameraType.FIRST_PERSON));
+        // Slopes: a vanilla hill (G), the same smoothed (H), a smoothed valley (I). Rails run east from
+        // x 10; the hill's ramps climb at x 18-20 and descend at x 25-27, the top at y -57.
+        cmd(20, "execute positioned 7 -60 120 run slashrails testtrack hill 3",
+                "execute positioned 7 -60 140 run slashrails testtrack hill 3 smooth",
+                "execute positioned 7 -60 160 run slashrails testtrack valley 3 smooth",
+                "kill @e[type=minecart]", "gamemode spectator");
+        view(60, "g-hill-vanilla-side", 23, -57, 128, 180, 8);
+        view(60, "h-hill-smoothed-side", 23, -57, 148, 180, 8);
+        view(60, "h-crest-closeup", 18.5, -55, 143.5, 150, 35);
+        view(60, "i-valley-smoothed", 23, -53, 167, 180, 40);
+        // Ride the smoothed hill in third person.
+        cmd(20, "gamemode creative", "tp @s 11.5 -59.9 140.5",
+                "summon minecart 11.5 -59.9 140.5 {Motion:[0.4d,0d,0d]}");
+        cmd(2, "ride @s mount @e[type=minecart,sort=nearest,limit=1]");
+        step(2, () -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+        shot(24, "j-ride-hill-1");
+        shot(8, "j-ride-hill-2");
+        shot(8, "j-ride-hill-3");
+        cmd(20, "ride @s dismount", "kill @e[type=minecart]", "gamemode creative");
+        step(2, () -> mc.options.setCameraType(CameraType.FIRST_PERSON));
         // Tool preview: hold the Track Smoother and look at a vanilla rail of A.
         cmd(10, "give @s slashrails:track_smoother", "item replace entity @s weapon.mainhand with slashrails:track_smoother");
         // Eye 1.62 above the feet; aim at the rail at (14, -60, 10) on the straight approach.
         view(10, "f-tool-preview", 11.5, -57.5, 10.5, -90, 58);
+        // ...and at the vanilla hill's ramp (G): the preview follows the run over the hill.
+        // Eye at y -55.88: pitch 31 meets the middle ramp rail (19, -59) inside its half-block hitbox.
+        view(10, "k-tool-preview-ramp", 14.5, -57.5, 120.5, -90, 31);
         step(40, mc::stop);
     }
 

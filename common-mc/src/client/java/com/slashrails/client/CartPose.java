@@ -23,6 +23,7 @@ public final class CartPose {
 
     private static final double SEARCH_WINDOW = 2.5;
     private static final double MAX_OFFSET = 1.25;
+    private static final double MAX_OFFSET_Y = 1.5;
     /** Bodies up to this long (a vanilla minecart is 0.98) keep the tangent pose. */
     private static final double BOGIE_MIN_LENGTH = 1.2;
 
@@ -51,7 +52,9 @@ public final class CartPose {
         SmoothCurve curve = ClientRuns.byId(((CartRide) cart).slashrails$runId()).curve();
         double length = Config.cartLength(BuiltInRegistries.ENTITY_TYPE.getKey(cart.getType()).toString());
         if (length <= BOGIE_MIN_LENGTH) {
-            Pt p = curve.pointAt(s + offset);
+            // Sloped curves carry on past their ends along the end grade, so a cart leaving onto a
+            // vanilla ramp keeps its pitch; flat curves answer exactly as before.
+            Pt p = curve.sloped() ? extended(curve, s + offset) : curve.pointAt(s + offset);
             return new Vec3(p.x(), p.y(), p.z());
         }
         double half = length / Math.sqrt(2) / 2;
@@ -63,11 +66,12 @@ public final class CartPose {
                 (front.z() + rear.z()) / 2 + dz * k);
     }
 
-    /** The curve point at {@code s}, carried on along the end tangent past an open curve's ends. */
+    /** The curve point at {@code s}, carried on along the end tangent and grade past an open curve's ends. */
     private static Pt extended(SmoothCurve curve, double s) {
         if (curve.closed() || (s >= 0 && s <= curve.length())) return curve.pointAt(s);
         double end = s < 0 ? 0 : curve.length();
-        return curve.pointAt(end).add(curve.tangentAt(end).scale(s - end));
+        return curve.pointAt(end).add(curve.tangentAt(end).scale(s - end))
+                .add(new Pt(0, curve.gradeAt(end) * (s - end), 0));
     }
 
     /**
@@ -93,6 +97,8 @@ public final class CartPose {
         int bx = Mth.floor(x), by = Mth.floor(y), bz = Mth.floor(z);
         ClientRuns.Slot slot = ClientRuns.at(BlockPos.asLong(bx, by, bz));
         if (slot == null) slot = ClientRuns.at(BlockPos.asLong(bx, by - 1, bz));
+        // Over a crest the curve can run a little below the top rail's block.
+        if (slot == null) slot = ClientRuns.at(BlockPos.asLong(bx, by + 1, bz));
         SmoothRun run = slot != null ? slot.run() : ClientRuns.byId(ride.slashrails$runId());
         if (run == null) {
             if (ride.slashrails$runId() != 0) ride.slashrails$clear();
@@ -102,7 +108,7 @@ public final class CartPose {
         SmoothCurve curve = run.curve();
         double s = curve.project(x, y, z, hint, Double.isNaN(hint) ? 0 : SEARCH_WINDOW);
         Pt p = curve.pointAt(s);
-        if (Math.hypot(p.x() - x, p.z() - z) > MAX_OFFSET) {
+        if (Math.hypot(p.x() - x, p.z() - z) > MAX_OFFSET || Math.abs(p.y() - y) > MAX_OFFSET_Y) {
             ride.slashrails$clear();
             return null;
         }

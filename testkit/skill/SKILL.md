@@ -22,7 +22,7 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `golden check` | `GoldenCurves` on the working tree: flat curves must be bit-identical to 0.3.1. |
 | `build <band…\|all>` | One band (`-PnoRelease`), or `buildAll` (all 28 jars into the node's `build/release`). |
 | `selftest <band…\|all>` | `scripts/selftest.sh`, one band at a time; each case line is reported. |
-| `visual <band…\|default> --yes` | `scripts/visualtest.sh` (11 screenshots per band); runs the band's self-test first if it has no world. On macOS nodes it also records the whole screen (`screencapture -v`, shrunk to `visual-<band>.mp4` with `avconvert`, about 120 MB a band). **Opens a client window on the node: ask the owner first.** The default set is in `config.json`. |
+| `visual <band…\|default> --yes` | `scripts/visualtest.sh` (19 screenshots per band: 11 flat, 8 slope); runs the band's self-test first if it has no world. On macOS nodes it also records the whole screen (`screencapture -v`, shrunk to `visual-<band>.mp4` with `avconvert`, about 120 MB a band). **Opens a client window on the node: ask the owner first.** The default set is in `config.json`. |
 | `persist <fabric\|neoforge>` | `scripts/persist-test.sh` (a flat run and a hill survive a restart). |
 | `downgrade [--ref v0.3.1]` | `persist fabric`, then that release (a node worktree) loads the saved world: it keeps the flat run, ignores the sloped one, logs no errors (`scripts/downgrade-test.sh`). |
 | `mp --yes` | `scripts/mp-test.sh` (client window). |
