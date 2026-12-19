@@ -48,7 +48,7 @@ public final class SlashRailsNeoForge {
 
     /** Required on both sides: the registrar is not optional, so clients without SlashRails are refused. */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
+        PayloadRegistrar registrar = event.registrar("2");
         registrar.playToClient(RunsPayload.TYPE, RunsPayload.CODEC, (payload, ctx) -> ClientPayloads.runs(payload));
         registrar.playToClient(RemoveRunPayload.TYPE, RemoveRunPayload.CODEC, (payload, ctx) -> ClientPayloads.remove(payload));
     }

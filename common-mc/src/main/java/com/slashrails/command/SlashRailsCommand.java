@@ -4,7 +4,6 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import com.slashrails.core.Dir;
 import com.slashrails.core.RailNode;
 import com.slashrails.run.RunService;
 import com.slashrails.run.SmoothRunRegistry;
@@ -35,14 +34,18 @@ public final class SlashRailsCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> testtrack = Commands.literal("testtrack");
-        sized(testtrack, "staircase", 1, 16, 4, n -> TestTracks.staircase(n, 6), false);
-        sized(testtrack, "arc", 4, 64, 16, TestTracks::arc, false);
-        sized(testtrack, "scurve", 4, 32, 10, TestTracks::sCurve, false);
-        sized(testtrack, "loop", 4, 48, 10, TestTracks::loop, true);
-        sized(testtrack, "diagonal", 2, 32, 10, TestTracks::diagonal, false);
+        sized(testtrack, "staircase", 1, 16, 4, n -> TestTracks.flat(TestTracks.staircase(n, 6)), false);
+        sized(testtrack, "arc", 4, 64, 16, n -> TestTracks.flat(TestTracks.arc(n)), false);
+        sized(testtrack, "scurve", 4, 32, 10, n -> TestTracks.flat(TestTracks.sCurve(n)), false);
+        sized(testtrack, "loop", 4, 48, 10, n -> TestTracks.flat(TestTracks.loop(n)), true);
+        sized(testtrack, "diagonal", 2, 32, 10, n -> TestTracks.flat(TestTracks.diagonal(n)), false);
+        // size = the height of the ramps (3 blocks by default), with a 4-rail top or bottom
+        sized(testtrack, "hill", 1, 16, 3, n -> TestTracks.hill(n, 4), false);
+        sized(testtrack, "valley", 1, 3, 3, n -> TestTracks.valley(n, 4), false);
+        List<TestTracks.Step> corner = TestTracks.flat(TestTracks.corner());
         testtrack.then(Commands.literal("corner")
-                .executes(c -> build(c, TestTracks.corner(), false, false))
-                .then(Commands.literal("smooth").executes(c -> build(c, TestTracks.corner(), false, true))));
+                .executes(c -> build(c, corner, false, false))
+                .then(Commands.literal("smooth").executes(c -> build(c, corner, false, true))));
 
         dispatcher.register(Commands.literal("slashrails")
                 .requires(com.slashrails.Perms::isGamemaster)
@@ -56,7 +59,7 @@ public final class SlashRailsCommand {
     }
 
     private interface Walk {
-        List<Dir> make(int size);
+        List<TestTracks.Step> make(int size);
     }
 
     private static void sized(LiteralArgumentBuilder<CommandSourceStack> parent, String name, int min, int max,
@@ -69,11 +72,12 @@ public final class SlashRailsCommand {
                                 .executes(c -> build(c, walk.make(IntegerArgumentType.getInteger(c, "size")), closed, true)))));
     }
 
-    private static int build(CommandContext<CommandSourceStack> c, List<Dir> steps, boolean closed, boolean smooth) {
+    private static int build(CommandContext<CommandSourceStack> c, List<TestTracks.Step> steps, boolean closed,
+                             boolean smooth) {
         CommandSourceStack src = c.getSource();
         ServerLevel level = src.getLevel();
         BlockPos origin = BlockPos.containing(src.getPosition()).offset(3, 0, 0);
-        TrackBuilder.Fixture f = TrackBuilder.build(level, origin, steps, closed);
+        TrackBuilder.Fixture f = TrackBuilder.build3(level, origin, steps, closed, false, false);
 
         RailNode first = f.nodes().get(closed ? 0 : 1);
         level.addFreshEntity(com.slashrails.ride.Carts.create(level, first.x() + 0.5, first.y() + 0.0625, first.z() + 0.5, com.slashrails.ride.CartKind.RIDDEN));

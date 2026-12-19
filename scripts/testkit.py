@@ -14,6 +14,7 @@ screenshots, decompiled sources).
     py -3 scripts/testkit.py selftest <band...|all>          scripts/selftest.sh, one band at a time
     py -3 scripts/testkit.py visual <band...|default> --yes  scripts/visualtest.sh; OPENS A CLIENT WINDOW: ask the owner first
     py -3 scripts/testkit.py persist <fabric|neoforge>       scripts/persist-test.sh
+    py -3 scripts/testkit.py downgrade [--ref v0.3.1]        persist (fabric), then that release loads the world (scripts/downgrade-test.sh)
     py -3 scripts/testkit.py mp --yes                        scripts/mp-test.sh (client window)
     py -3 scripts/testkit.py prodtest <targets...|--all> [--jar <node path>]   shipped jars on real servers
     py -3 scripts/testkit.py server-only                     prodtest 26.2-fabric (the Polymer build)
@@ -190,7 +191,7 @@ class Remote:
 
 
 def orchestrate(argv: list[str]) -> int:
-    verbs = {"doctor", "sync", "jdks", "core", "build", "selftest", "visual", "persist", "mp", "prodtest",
+    verbs = {"doctor", "sync", "jdks", "core", "build", "selftest", "visual", "persist", "downgrade", "mp", "prodtest",
              "server-only", "decompile", "golden", "collect", "clean"}
     argv = list(argv)
     if not argv or argv[0] not in verbs:
@@ -263,6 +264,13 @@ def orchestrate(argv: list[str]) -> int:
         if not sha:
             die(f"unknown ref {ref}")
         node_args = ["golden", "capture", "--ref", ref, "--sha", sha]
+    if verb == "downgrade":
+        ref = rest[rest.index("--ref") + 1] if "--ref" in rest else CFG["golden_ref"]
+        sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", f"{ref}^{{commit}}"],
+                             capture_output=True, text=True).stdout.strip()
+        if not sha:
+            die(f"unknown ref {ref}")
+        node_args = ["downgrade", "--ref", ref, "--sha", sha]
 
     run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + verb
     rc = r.node_py(node_args, run_id)
@@ -727,6 +735,37 @@ def v_persist(run: Run, loader: str) -> int:
     return run.finish()
 
 
+def v_downgrade(run: Run, args: list[str]) -> int:
+    """persist-test.sh fabric, then the old release (a node worktree) loads the saved world."""
+    env = java_env()
+    sha = args[args.index("--sha") + 1]
+    ref = args[args.index("--ref") + 1]
+    ensure_run_props("1.21.1-fabric")
+    t = time.time()
+    rc = sh(["bash", "scripts/persist-test.sh", "fabric"], run, "persist-fabric.out", env=env)
+    run.add("persist fabric (flat + hill)", rc == 0, "", time.time() - t)
+    if rc != 0:
+        return run.finish()
+    wt = NODE_HOME / "downgrade-worktree"
+    subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
+    shutil.rmtree(wt, ignore_errors=True)
+    subprocess.run(["git", "worktree", "prune"], cwd=ROOT, capture_output=True)
+    if subprocess.run(["git", "worktree", "add", "--detach", str(wt), sha], cwd=ROOT).returncode != 0:
+        die(f"cannot check out {ref} ({sha}) on the node")
+    try:
+        t = time.time()
+        rc = sh(["bash", "scripts/downgrade-test.sh", str(wt)], run, "downgrade.out", env=env)
+        log_file = wt / "versions" / "1.21.1-fabric" / "run" / "downgrade-console.log"
+        if log_file.exists():
+            shutil.copy2(log_file, run.dir / "downgrade-console.log")
+        run.add(f"{ref} loads the world", rc == 0, "keeps the flat run, ignores the sloped one", time.time() - t)
+    finally:
+        subprocess.run(["bash", "./gradlew", "--stop"], cwd=str(wt), capture_output=True)
+        subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
+        shutil.rmtree(wt, ignore_errors=True)
+    return run.finish()
+
+
 def v_mp(run: Run) -> int:
     need_unlocked()
     env = java_env()
@@ -887,7 +926,7 @@ def v_clean() -> int:
     targets += [Path(p) for p in glob.glob(str(ROOT / "versions" / "*" / "run*"))]
     targets += [Path(p) for p in glob.glob(str(ROOT / "versions" / "*" / "band-*" / "build"))]
     targets += [Path(p) for p in glob.glob(str(ROOT / "versions" / "*" / "band-*" / "run*"))]
-    targets += [NODE_HOME / "golden-worktree"]
+    targets += [NODE_HOME / "golden-worktree", NODE_HOME / "downgrade-worktree"]
     if RUNS.exists():
         targets += list(RUNS.iterdir())
     freed = 0
@@ -930,6 +969,8 @@ def node_main(argv: list[str]) -> int:
             return v_visual(run, rest)
         if verb == "persist":
             return v_persist(run, (rest or ["fabric"])[0])
+        if verb == "downgrade":
+            return v_downgrade(run, rest)
         if verb == "mp":
             return v_mp(run)
         if verb == "prodtest":

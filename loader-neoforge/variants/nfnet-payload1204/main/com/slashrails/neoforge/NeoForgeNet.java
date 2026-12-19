@@ -19,7 +19,7 @@ final class NeoForgeNet {
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterPayloadHandlerEvent event) -> {
-            IPayloadRegistrar registrar = event.registrar(SlashRails.MOD_ID).versioned("1");
+            IPayloadRegistrar registrar = event.registrar(SlashRails.MOD_ID).versioned("2");
             registrar.play(RunsPayload.ID, RunWire::readRuns, handler -> handler.client(
                     (payload, ctx) -> ctx.workHandler().execute(() -> ClientPayloads.runs(payload))));
             registrar.play(RemoveRunPayload.ID, RunWire::readRemove, handler -> handler.client(

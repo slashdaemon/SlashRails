@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Smoothed runs must survive a server restart: smooth one run, stop, start again, count runs.
+# Smoothed runs must survive a server restart: smooth a flat run and a sloped one (a hill), stop,
+# start again, compare. The world stays in run/selftest-world for scripts/downgrade-test.sh.
 #   scripts/persist-test.sh fabric|neoforge        (headless dev server, RCON as in selftest.sh)
 set -u
 LOADER="${1:-fabric}"
@@ -27,6 +28,7 @@ halt() { rcon stop >/dev/null 2>&1; wait $SERVER; }
 rm -rf "$RUN/selftest-world"
 boot
 echo "before restart: $(rcon execute positioned 0 -60 0 run slashrails testtrack arc 12 smooth)"
+echo "before restart: $(rcon execute positioned 0 -60 30 run slashrails testtrack hill 3 smooth)"
 BEFORE=$(rcon slashrails list)
 echo "before restart: $BEFORE"
 rcon save-all flush >/dev/null
@@ -35,4 +37,4 @@ boot
 AFTER=$(rcon slashrails list)
 echo "after restart:  $AFTER"
 halt
-[ "$BEFORE" = "$AFTER" ] && [[ "$AFTER" == 1\ smoothed* ]] && echo "PERSIST PASSED" || { echo "PERSIST FAILED"; exit 1; }
+[ "$BEFORE" = "$AFTER" ] && [[ "$AFTER" == 2\ smoothed* ]] && echo "PERSIST PASSED" || { echo "PERSIST FAILED"; exit 1; }

@@ -11,6 +11,41 @@ final class TestTracks {
     private TestTracks() {
     }
 
+    /** One step of a walk: a direction and a height change (+1 up a ramp, -1 down one, 0 flat). */
+    record Step(Dir dir, int dy) {
+    }
+
+    static List<Step> flat(List<Dir> walk) {
+        List<Step> l = new ArrayList<>(walk.size());
+        for (Dir d : walk) l.add(new Step(d, 0));
+        return l;
+    }
+
+    static List<Step> climb(Dir d, int k, int dy) {
+        List<Step> l = new ArrayList<>();
+        for (int i = 0; i < k; i++) l.add(new Step(d, dy));
+        return l;
+    }
+
+    @SafeVarargs
+    static List<Step> concat(List<Step>... parts) {
+        List<Step> l = new ArrayList<>();
+        for (List<Step> p : parts) l.addAll(p);
+        return l;
+    }
+
+    /** Flat, a ramp {@code ramp} blocks up, {@code top} flat, the same ramp down, flat (heading east). */
+    static List<Step> hill(int ramp, int top) {
+        return concat(climb(Dir.EAST, 8, 0), climb(Dir.EAST, ramp, 1), climb(Dir.EAST, top, 0),
+                climb(Dir.EAST, ramp, -1), climb(Dir.EAST, 8, 0));
+    }
+
+    /** Flat, a ramp {@code ramp} blocks down, {@code bottom} flat, the same ramp up, flat (heading east). */
+    static List<Step> valley(int ramp, int bottom) {
+        return concat(climb(Dir.EAST, 8, 0), climb(Dir.EAST, ramp, -1), climb(Dir.EAST, Math.max(1, bottom), 0),
+                climb(Dir.EAST, ramp, 1), climb(Dir.EAST, 8, 0));
+    }
+
     static List<Dir> repeat(Dir d, int k) {
         List<Dir> l = new ArrayList<>();
         for (int i = 0; i < k; i++) l.add(d);

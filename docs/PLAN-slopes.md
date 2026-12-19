@@ -364,6 +364,16 @@ every NeoForge core variant, the new Fabric/Forge channel id, and the disconnect
 - **Downgrade test:** a 0.3.1 jar on that world loads, keeps its flat runs and ignores the sloped
   one.
 
+*Done.* Protocol 2: Fabric/Forge 1.20.1 channels and 1.20.2+ payload ids are `runs2` /
+`remove_run2` (a 0.3 client lacks them and gets the existing "install SlashRails" disconnect),
+Forge `PROTOCOL` and both NeoForge registrars are `"2"`. `RunsPayload` carries `slopes` (the
+server's `smoothSlopes`); `ClientRuns.serverSlopes()` feeds the tool preview and resets on
+disconnect. `TrackBuilder` is 3D (`TestTracks.Step`, pillars under raised rails, ascending shapes)
+and `/slashrails testtrack hill|valley [ramp] [smooth]` exist (this part of S7 came forward: the
+persist test needs a sloped run). New testkit verb `downgrade` (`scripts/downgrade-test.sh`):
+`persist fabric`, then v0.3.1 built in a node worktree loads the world. Checked: persist (arc +
+hill 3, 2 runs before and after a restart) and downgrade (0.3.1: 1 run, no errors) pass.
+
 ### S5 — Ride physics
 
 Needs S2 and S4. The signed-velocity rewrite of `CurveRide.step`, the slope force, the energy

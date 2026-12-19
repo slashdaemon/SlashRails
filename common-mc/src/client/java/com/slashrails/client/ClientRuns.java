@@ -62,6 +62,7 @@ public final class ClientRuns {
     // ---- network (main thread) ------------------------------------------------------------
 
     public static void handle(RunsPayload payload) {
+        serverSlopes = payload.slopes();
         if (payload.replace()) {
             for (SmoothRun old : RUNS.values()) removeInternal(old);
         }
@@ -82,6 +83,7 @@ public final class ClientRuns {
 
     public static void clear() {
         RUNS.clear();
+        serverSlopes = true;
         SLOTS.clear();
         TrackMesh.forgetAll();
     }

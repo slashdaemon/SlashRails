@@ -23,7 +23,8 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `build <band…\|all>` | One band (`-PnoRelease`), or `buildAll` (all 28 jars into the node's `build/release`). |
 | `selftest <band…\|all>` | `scripts/selftest.sh`, one band at a time; each case line is reported. |
 | `visual <band…\|default> --yes` | `scripts/visualtest.sh` (11 screenshots per band); runs the band's self-test first if it has no world. On macOS nodes it also records the whole screen (`screencapture -v`, shrunk to `visual-<band>.mp4` with `avconvert`, about 120 MB a band). **Opens a client window on the node: ask the owner first.** The default set is in `config.json`. |
-| `persist <fabric\|neoforge>` | `scripts/persist-test.sh`. |
+| `persist <fabric\|neoforge>` | `scripts/persist-test.sh` (a flat run and a hill survive a restart). |
+| `downgrade [--ref v0.3.1]` | `persist fabric`, then that release (a node worktree) loads the saved world: it keeps the flat run, ignores the sloped one, logs no errors (`scripts/downgrade-test.sh`). |
 | `mp --yes` | `scripts/mp-test.sh` (client window). |
 | `prodtest <targets…\|--all> [--jar <node path>]` | `scripts/prodtest.py` on the jars in the node's `build/release` (run `build all` first). The release gate, about two hours for `--all`. |
 | `server-only` | `prodtest 26.2-fabric` (Polymer build). The vanilla-client join check stays manual (`docs/PLAN-server-only.md`). |

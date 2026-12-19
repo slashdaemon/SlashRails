@@ -10,7 +10,9 @@ import java.util.List;
 
 /**
  * Wire format of the two server-to-client messages, shared by every networking API generation
- * (payload records on MC 1.20.5+, raw channel buffers before that).
+ * (payload records on MC 1.20.5+, raw channel buffers before that). Protocol 2 (SlashRails 0.4):
+ * the {@code slopes} flag and the rise and low-headroom bits of the per-rail byte. The channel ids
+ * changed with it, so a 0.3 client is turned away at join instead of misreading sloped runs.
  */
 public final class RunWire {
 
@@ -19,16 +21,18 @@ public final class RunWire {
 
     public static void writeRuns(FriendlyByteBuf buf, RunsPayload p) {
         buf.writeBoolean(p.replace());
+        buf.writeBoolean(p.slopes());
         buf.writeVarInt(p.runs().size());
         for (SmoothRun run : p.runs()) writeRun(buf, run);
     }
 
     public static RunsPayload readRuns(FriendlyByteBuf buf) {
         boolean replace = buf.readBoolean();
+        boolean slopes = buf.readBoolean();
         int count = buf.readVarInt();
         List<SmoothRun> runs = new ArrayList<>(count);
         for (int i = 0; i < count; i++) runs.add(readRun(buf));
-        return new RunsPayload(replace, runs);
+        return new RunsPayload(replace, slopes, runs);
     }
 
     public static void writeRemove(FriendlyByteBuf buf, RemoveRunPayload p) {

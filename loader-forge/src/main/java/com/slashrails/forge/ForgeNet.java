@@ -17,7 +17,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 final class ForgeNet {
 
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(SlashRails.id("main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 

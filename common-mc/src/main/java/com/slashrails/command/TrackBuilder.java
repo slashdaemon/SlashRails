@@ -22,18 +22,24 @@ final class TrackBuilder {
 
     /** What was built. {@code lamp} is next to the detector rail (null on loops). */
     record Fixture(List<RailNode> nodes, boolean closed, @Nullable BlockPos lamp, Dir startDir, int minX, int minZ,
-                   int maxX, int maxZ, int y, @Nullable BlockPos rampStart) {
+                   int maxX, int maxZ, int y, @Nullable BlockPos rampStart, int minY, int maxY) {
+
+        /** Clear the fixture's area (and {@code margin} blocks around it in plan). */
+        void clear(ServerLevel level, int margin) {
+            TrackBuilder.clear(level, minX - margin, minZ - margin, maxX + margin, maxZ + margin, minY, maxY);
+        }
     }
 
     private TrackBuilder() {
     }
 
     static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed) {
-        return build(level, origin, steps, closed, false);
+        return build3(level, origin, TestTracks.flat(steps), closed, false, false);
     }
 
-    static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed, boolean trench) {
-        return build(level, origin, steps, closed, trench, false);
+    static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed, boolean trench,
+                         boolean ramp) {
+        return build3(level, origin, TestTracks.flat(steps), closed, trench, ramp);
     }
 
     /**
@@ -41,20 +47,30 @@ final class TrackBuilder {
      * @param ramp   lead in with vanilla rails one block lower and an ascending rail up to the first
      *               rail (the run stops at the slope, so a cart crosses from vanilla onto the curve)
      */
-    static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed, boolean trench,
-                         boolean ramp) {
+    static Fixture build3(ServerLevel level, BlockPos origin, List<TestTracks.Step> steps, boolean closed,
+                          boolean trench, boolean ramp) {
         List<RailNode> nodes = closed ? closedNodes(origin, steps) : openNodes(origin, steps);
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         for (RailNode n : nodes) {
             minX = Math.min(minX, n.x());
             maxX = Math.max(maxX, n.x());
             minZ = Math.min(minZ, n.z());
             maxZ = Math.max(maxZ, n.z());
+            minY = Math.min(minY, n.y());
+            maxY = Math.max(maxY, n.y());
         }
         int y = origin.getY();
-        clear(level, minX - 3, minZ - 3, maxX + 3, maxZ + 3, y);
+        clear(level, minX - 3, minZ - 3, maxX + 3, maxZ + 3, minY, maxY);
 
         int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        // A pillar under every rail above the floor: rails need a block below, and an ascending rail
+        // needs one beside its high end (the next rail's support).
+        for (RailNode n : nodes) {
+            for (int py = minY; py < n.y(); py++) {
+                level.setBlock(new BlockPos(n.x(), py, n.z()), Blocks.SMOOTH_STONE.defaultBlockState(), flags);
+            }
+        }
         int poweredAt = -1, detectorAt = -1;
         if (!closed && nodes.size() >= 16) {
             poweredAt = 3;
@@ -67,7 +83,7 @@ final class TrackBuilder {
             for (int i = 0; i < nodes.size(); i++) {
                 RailNode n = nodes.get(i);
                 BlockPos p = new BlockPos(n.x(), n.y(), n.z());
-                RailShape shape = shapeOf(n.a(), n.b());
+                RailShape shape = n.ascending() ? ascending(n.rise()) : shapeOf(n.a(), n.b());
                 BlockState state;
                 if (i == poweredAt) {
                     level.setBlock(p.below(), Blocks.REDSTONE_BLOCK.defaultBlockState(), flags);
@@ -100,9 +116,9 @@ final class TrackBuilder {
                 }
             }
         }
-        Dir startDir = steps.get(0);
+        TestTracks.Step startDir = steps.get(0);
         BlockPos rampStart = null;
-        if (ramp && !closed && startDir == Dir.EAST) {
+        if (ramp && !closed && startDir.dir() == Dir.EAST) {
             RailNode first = nodes.get(0);
             for (int x = first.x() - 8; x <= first.x() - 1; x++) {
                 BlockPos lower = new BlockPos(x, y - 1, first.z());
@@ -112,47 +128,78 @@ final class TrackBuilder {
             }
             rampStart = new BlockPos(first.x() - 7, y - 1, first.z());
         }
-        return new Fixture(nodes, closed, lamp, startDir, minX - (ramp ? 9 : 0), minZ, maxX, maxZ, y, rampStart);
+        return new Fixture(nodes, closed, lamp, startDir.dir(), minX - (ramp ? 9 : 0), minZ, maxX, maxZ, y, rampStart,
+                minY, maxY);
     }
 
     static void clear(ServerLevel level, int x0, int z0, int x1, int z1, int y) {
+        clear(level, x0, z0, x1, z1, y, y);
+    }
+
+    /** A smooth-stone floor under {@code y0} and air from {@code y0} to {@code y1 + 3}. */
+    static void clear(ServerLevel level, int x0, int z0, int x1, int z1, int y0, int y1) {
         int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
         for (int x = x0; x <= x1; x++) {
             for (int z = z0; z <= z1; z++) {
-                level.setBlock(new BlockPos(x, y - 1, z), Blocks.SMOOTH_STONE.defaultBlockState(), flags);
-                for (int dy = 0; dy < 4; dy++) {
-                    level.setBlock(new BlockPos(x, y + dy, z), Blocks.AIR.defaultBlockState(), flags);
+                level.setBlock(new BlockPos(x, y0 - 1, z), Blocks.SMOOTH_STONE.defaultBlockState(), flags);
+                for (int yy = y0; yy <= y1 + 3; yy++) {
+                    level.setBlock(new BlockPos(x, yy, z), Blocks.AIR.defaultBlockState(), flags);
                 }
             }
         }
     }
 
-    static List<RailNode> openNodes(BlockPos origin, List<Dir> steps) {
+    /** Rails of an open walk; a step up leaves from an ascending rail, a step down arrives on one. */
+    static List<RailNode> openNodes(BlockPos origin, List<TestTracks.Step> steps) {
         int n = steps.size() + 1;
+        Dir[] rise = new Dir[n];
+        for (int i = 0; i < steps.size(); i++) {
+            TestTracks.Step st = steps.get(i);
+            if (st.dy() > 0) rise[i] = st.dir();
+            if (st.dy() < 0) rise[i + 1] = st.dir().opposite();
+        }
         List<RailNode> out = new ArrayList<>(n);
-        int x = origin.getX(), z = origin.getZ();
+        int x = origin.getX(), y = origin.getY(), z = origin.getZ();
         for (int i = 0; i < n; i++) {
-            Dir back = i > 0 ? steps.get(i - 1).opposite() : steps.get(0).opposite();
-            Dir fwd = i < n - 1 ? steps.get(i) : steps.get(n - 2);
-            out.add(new RailNode(x, origin.getY(), z, back, fwd));
+            Dir back = i > 0 ? steps.get(i - 1).dir().opposite() : steps.get(0).dir().opposite();
+            Dir fwd = i < n - 1 ? steps.get(i).dir() : steps.get(n - 2).dir();
+            out.add(new RailNode(x, y, z, back, fwd, rise[i]));
             if (i < n - 1) {
-                x += steps.get(i).dx;
-                z += steps.get(i).dz;
+                x += steps.get(i).dir().dx;
+                y += steps.get(i).dy();
+                z += steps.get(i).dir().dz;
             }
         }
         return out;
     }
 
-    static List<RailNode> closedNodes(BlockPos origin, List<Dir> steps) {
+    static List<RailNode> closedNodes(BlockPos origin, List<TestTracks.Step> steps) {
         int n = steps.size();
-        List<RailNode> out = new ArrayList<>(n);
-        int x = origin.getX(), z = origin.getZ();
+        Dir[] rise = new Dir[n];
         for (int i = 0; i < n; i++) {
-            out.add(new RailNode(x, origin.getY(), z, steps.get((i - 1 + n) % n).opposite(), steps.get(i)));
-            x += steps.get(i).dx;
-            z += steps.get(i).dz;
+            TestTracks.Step st = steps.get(i);
+            if (st.dy() > 0) rise[i] = st.dir();
+            if (st.dy() < 0) rise[(i + 1) % n] = st.dir().opposite();
+        }
+        List<RailNode> out = new ArrayList<>(n);
+        int x = origin.getX(), y = origin.getY(), z = origin.getZ();
+        for (int i = 0; i < n; i++) {
+            Dir fwd = steps.get(i).dir();
+            out.add(new RailNode(x, y, z, steps.get((i - 1 + n) % n).dir().opposite(), fwd, rise[i]));
+            x += fwd.dx;
+            y += steps.get(i).dy();
+            z += fwd.dz;
         }
         return out;
+    }
+
+    static RailShape ascending(Dir rise) {
+        return switch (rise) {
+            case EAST -> RailShape.ASCENDING_EAST;
+            case WEST -> RailShape.ASCENDING_WEST;
+            case NORTH -> RailShape.ASCENDING_NORTH;
+            case SOUTH -> RailShape.ASCENDING_SOUTH;
+        };
     }
 
     static RailShape shapeOf(Dir a, Dir b) {

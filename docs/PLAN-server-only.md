@@ -18,7 +18,7 @@ Branch `server-only`. Scope of the spike: the MC 26.2 Fabric band only.
 
 | Piece | Today | Server-only mode |
 |---|---|---|
-| Join | A client without the `slashrails:runs` channel is disconnected | Allowed; it gets no snapshot and no payloads (the existing `clientHasMod` gate already filters every send) |
+| Join | A client without the `slashrails:runs2` channel (`slashrails:runs` before protocol 2) is disconnected | Allowed; it gets no snapshot and no payloads (the existing `clientHasMod` gate already filters every send) |
 | Track Smoother | Registered item `slashrails:track_smoother`, synced to clients | Same server item, with a Polymer overlay (`PolymerItem.registerOverlay`): clients get a vanilla stick carrying `item_model = slashrails:track_smoother`; Polymer removes it from registry sync |
 | Assets | In the mod jar (client side) | Also in the Polymer server pack (`addModAssets("slashrails")`): model, texture, item definition, lang (chat/tooltip keys are translatable) |
 | Recipe | Data-driven, result `slashrails:track_smoother` | Unchanged; Polymer rewrites the result for vanilla clients |

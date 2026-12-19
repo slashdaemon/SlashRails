@@ -48,7 +48,7 @@ public final class RunService {
             SlashRails.LOG.error("Could not fit a curve over the run at {}", clicked, e);
             return com.slashrails.Texts.tr("slashrails.fail.fit");
         }
-        RunsPayload added = new RunsPayload(false, List.of(run));
+        RunsPayload added = new RunsPayload(false, Config.smoothSlopes, List.of(run));
         broadcast(level, p -> Platform.get().sendRuns(p, added));
         Component msg = com.slashrails.Texts.tr(r.closed() ? "slashrails.smoothed_loop" : "slashrails.smoothed", run.size());
         int tight = run.tightCount();
@@ -115,7 +115,7 @@ public final class RunService {
     public static void sendSnapshot(ServerPlayer player) {
         if (!Platform.get().clientHasMod(player)) return;
         SmoothRunRegistry registry = SmoothRunRegistry.get((net.minecraft.server.level.ServerLevel) player.level());
-        Platform.get().sendRuns(player, new RunsPayload(true, new ArrayList<>(registry.all())));
+        Platform.get().sendRuns(player, new RunsPayload(true, Config.smoothSlopes, new ArrayList<>(registry.all())));
     }
 
     private static void broadcast(ServerLevel level, java.util.function.Consumer<ServerPlayer> send) {

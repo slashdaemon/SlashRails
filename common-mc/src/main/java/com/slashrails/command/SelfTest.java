@@ -144,7 +144,7 @@ public final class SelfTest {
         if (reverted) passed++;
         results.add(line);
         say(line);
-        TrackBuilder.clear(level, fixture.minX() - 3, fixture.minZ() - 3, fixture.maxX() + 3, fixture.maxZ() + 3, fixture.y());
+        fixture.clear(level, 3);
         forceChunks(false);
         startEdgeCheck();
     }
@@ -348,7 +348,7 @@ public final class SelfTest {
 
         RailNode first = fixture.nodes().get(0);
         RunService.revert(level, new BlockPos(first.x(), first.y(), first.z()));
-        TrackBuilder.clear(level, fixture.minX() - 3, fixture.minZ() - 3, fixture.maxX() + 3, fixture.maxZ() + 3, fixture.y());
+        fixture.clear(level, 3);
         forceChunks(false);
 
         caseIndex++;
