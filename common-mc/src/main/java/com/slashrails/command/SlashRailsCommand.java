@@ -42,6 +42,11 @@ public final class SlashRailsCommand {
         // size = the height of the ramps (3 blocks by default), with a 4-rail top or bottom
         sized(testtrack, "hill", 1, 16, 3, n -> TestTracks.hill(n, 4), false);
         sized(testtrack, "valley", 1, 3, 3, n -> TestTracks.valley(n, 4), false);
+        // climb: size = blocks climbed (a ramp per step of a north-east staircase); helix: laps
+        // down (4 blocks each, radius-4 arcs); rampcurve: an S-curve of radius size with a ramp
+        sized(testtrack, "climb", 1, 16, 4, TestTracks::diagonalClimb, false);
+        sized(testtrack, "helix", 1, 4, 2, n -> TestTracks.helixDown(4, n), false);
+        sized(testtrack, "rampcurve", 4, 32, 10, TestTracks::sCurveRamp, false);
         List<TestTracks.Step> corner = TestTracks.flat(TestTracks.corner());
         testtrack.then(Commands.literal("corner")
                 .executes(c -> build(c, corner, false, false))

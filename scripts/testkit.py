@@ -54,7 +54,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CFG = json.loads((ROOT / "testkit" / "config.json").read_text(encoding="utf-8"))
 NESTED = ("26.1.2", "26.2", "26.3")
-VISUAL_SHOTS = 19  # screenshots VisualTest takes per band (11 flat + 8 slope)
+VISUAL_SHOTS = 23  # screenshots VisualTest takes per band (11 flat + 8 slope + 4 climb/helix)
 
 
 def log(msg: str) -> None:

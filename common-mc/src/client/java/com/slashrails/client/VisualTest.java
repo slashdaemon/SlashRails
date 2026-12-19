@@ -151,6 +151,21 @@ public final class VisualTest {
         shot(8, "j-ride-hill-3");
         cmd(20, "ride @s dismount", "kill @e[type=minecart]", "gamemode creative");
         step(2, () -> mc.options.setCameraType(CameraType.FIRST_PERSON));
+        // Ramps inside plan curves: a diagonal climb (rails from x 10, z 190, climbing north-east to
+        // y -56) and a two-lap helix down (built 5 higher, from y -55; laps over x 12-24, z 218-230).
+        cmd(20, "execute positioned 7 -60 190 run slashrails testtrack climb 4 smooth",
+                "execute positioned 7 -60 230 run slashrails testtrack helix 2 smooth",
+                "kill @e[type=minecart]", "gamemode spectator");
+        view(60, "l-climb-smoothed", 20, -50, 199, 180, 40);
+        view(60, "m-helix-smoothed", 18, -42, 240, 180, 45);
+        cmd(20, "gamemode creative", "tp @s 11.5 -54.9 230.5",
+                "summon minecart 11.5 -54.9 230.5 {Motion:[0.4d,0d,0d]}");
+        cmd(2, "ride @s mount @e[type=minecart,sort=nearest,limit=1]");
+        step(2, () -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+        shot(40, "n-ride-helix-1");
+        shot(30, "n-ride-helix-2");
+        cmd(20, "ride @s dismount", "kill @e[type=minecart]", "gamemode creative");
+        step(2, () -> mc.options.setCameraType(CameraType.FIRST_PERSON));
         // Tool preview: hold the Track Smoother and look at a vanilla rail of A.
         cmd(10, "give @s slashrails:track_smoother", "item replace entity @s weapon.mainhand with slashrails:track_smoother");
         // Eye 1.62 above the feet; aim at the rail at (14, -60, 10) on the straight approach.

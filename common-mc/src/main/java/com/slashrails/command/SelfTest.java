@@ -66,6 +66,11 @@ public final class SelfTest {
     private static final double TUNNEL_PITCH_LIMIT = 20;
     private static final TrackBuilder.Options PLAIN = TrackBuilder.Options.NONE;
 
+    private static Case withTurn(Case c, double limit) {
+        return new Case(c.name(), c.steps(), c.closed(), limit, c.trench(), c.cart(), c.ramp(), c.reverse(),
+                c.options(), c.pitchLimit(), c.parity(), c.flatOnly());
+    }
+
     private static Case withPitch(Case c, double limit) {
         return new Case(c.name(), c.steps(), c.closed(), c.turnLimit(), c.trench(), c.cart(), c.ramp(), c.reverse(),
                 c.options(), limit, c.parity(), c.flatOnly());
@@ -158,6 +163,13 @@ public final class SelfTest {
         // crawling over the top at under 0.002 blocks a tick, where the curve's crest rounding (a few
         // hundredths over the plateau) stops it. A 2-high hill tests the ride, not that knife edge.
         cases.add(Case.slope("hill 2 ridden backwards", TestTracks.hill(2, 4), false, CartKind.RIDDEN, true, PLAIN));
+        // Ramps inside plan curves: the curve cuts across them, checked by the swept cart box.
+        cases.add(withTurn(Case.slope("diagonal climb", TestTracks.diagonalClimb(3), false, CartKind.RIDDEN, false,
+                PLAIN), 8));
+        cases.add(withTurn(Case.slope("helix down, 2 laps", TestTracks.helixDown(4, 2), false, CartKind.RIDDEN, false,
+                PLAIN), 8));
+        cases.add(withTurn(Case.slope("s-curve with a ramp", TestTracks.sCurveRamp(10), false, CartKind.RIDDEN, false,
+                PLAIN), 8));
     }
 
     static boolean start(CommandSourceStack source) {
@@ -295,7 +307,14 @@ public final class SelfTest {
         }
         if (p == Phase.SMOOTH) {
             RailNode n = fixture.nodes().get(0);
+            List<String> why = new ArrayList<>();
+            com.slashrails.run.Clearance.trace = why::add;
             RunService.smooth(level, new BlockPos(n.x(), n.y(), n.z()));
+            com.slashrails.run.Clearance.trace = null;
+            // Logged, not judged: which rails the clearance checks kept to the vanilla line, and why.
+            for (int k = 0; k < Math.min(why.size(), 24); k++) {
+                SlashRails.LOG.info("[selftest]   {}: {}", c.name(), why.get(k));
+            }
             if (c.flatOnly()) com.slashrails.Config.smoothSlopes = savedSlopes;
         }
         ride = new Ride();
@@ -398,10 +417,12 @@ public final class SelfTest {
         } else {
             RailNode last = c.reverse() ? nodes.get(0) : nodes.get(nodes.size() - 1);
             RailNode prev = c.reverse() ? nodes.get(1) : nodes.get(nodes.size() - 2);
-            // Past the middle of the last rail, heading out of the track.
+            // Past the middle of the last rail, heading out of the track, at its height (a helix
+            // passes over its own exit).
             double ex = last.x() + 0.5 - (prev.x() + 0.5), ez = last.z() + 0.5 - (prev.z() + 0.5);
             double along = (pos.x - (last.x() + 0.5)) * ex + (pos.z - (last.z() + 0.5)) * ez;
-            if (along >= 0 && Math.abs(pos.x - (last.x() + 0.5)) < 1.5 && Math.abs(pos.z - (last.z() + 0.5)) < 1.5) {
+            if (along >= 0 && Math.abs(pos.x - (last.x() + 0.5)) < 1.5 && Math.abs(pos.z - (last.z() + 0.5)) < 1.5
+                    && Math.abs(pos.y - last.y()) < 1.5) {
                 r.reached = true;
             }
         }
@@ -464,6 +485,23 @@ public final class SelfTest {
             Vec3 at = r.cart.position();
             parity += String.format("; %d collision stops; ended at (%.2f, %.2f, %.2f) s=%.2f", blocked,
                     at.x, at.y - fixture.y(), at.z, cr.slashrails$s());
+        }
+        if (!ok && phase == Phase.SMOOTH) {
+            // Which rails were kept to the vanilla line (walls, low roofs, the swept cart box).
+            RailNode n0 = fixture.nodes().get(0);
+            com.slashrails.run.SmoothRun run = com.slashrails.run.SmoothRunRegistry.get(level)
+                    .runAt(new BlockPos(n0.x(), n0.y(), n0.z()));
+            if (run != null) {
+                StringBuilder t = new StringBuilder();
+                for (int i = 0; i < run.size(); i++) {
+                    if (!run.tight(i)) continue;
+                    int j = i;
+                    while (j + 1 < run.size() && run.tight(j + 1)) j++;
+                    t.append(t.length() == 0 ? "" : ",").append(i == j ? Integer.toString(i) : i + "-" + j);
+                    i = j;
+                }
+                parity += String.format("; run of %d rails, length %.2f, tight [%s]", run.size(), run.curve().length(), t);
+            }
         }
         if (ok) passed++;
         String line = String.format("%s %s: vanilla max turn %.1f deg/tick -> smoothed %.1f deg/tick%s%s; "

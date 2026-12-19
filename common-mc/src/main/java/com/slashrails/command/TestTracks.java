@@ -46,6 +46,76 @@ final class TestTracks {
                 climb(Dir.EAST, ramp, 1), climb(Dir.EAST, 8, 0));
     }
 
+    /**
+     * A diagonal climb: a staircase heading north-east (two rails east, one north) whose east steps
+     * are ramps, so each step climbs a block (corner, ramp, corner, ...), between east approaches.
+     */
+    static List<Step> diagonalClimb(int periods) {
+        List<Step> l = new ArrayList<>(climb(Dir.EAST, 6, 0));
+        for (int i = 0; i < periods; i++) {
+            l.add(new Step(Dir.EAST, 0));
+            l.add(new Step(Dir.EAST, 1));
+            l.add(new Step(Dir.NORTH, 0));
+        }
+        l.addAll(climb(Dir.EAST, 6, 0));
+        return l;
+    }
+
+    /**
+     * A helix going down: per lap, four sides of a straight with one ramp down, joined by quarter
+     * arcs of radius {@code r}; each lap lies four blocks under the last, over the same columns. The
+     * last lap leaves southward after its fourth side instead of turning back east (an exit east would
+     * run under the last lap's first side, too close below it).
+     */
+    static List<Step> helixDown(int r, int laps) {
+        List<Dir> q = quarterArc(r);
+        Dir[][] rot = {
+            {Dir.EAST, Dir.NORTH}, {Dir.NORTH, Dir.WEST}, {Dir.WEST, Dir.SOUTH}, {Dir.SOUTH, Dir.EAST}
+        };
+        List<Step> l = new ArrayList<>(climb(Dir.EAST, 6, 0));
+        for (int lap = 0; lap < laps; lap++) {
+            for (int k = 0; k < 4; k++) {
+                Dir[] map = rot[k];
+                Dir d = map[0];
+                l.add(new Step(d, 0));
+                l.add(new Step(d, -1));
+                l.add(new Step(d, 0));
+                l.add(new Step(d, 0));
+                if (lap == laps - 1 && k == 3) break;
+                for (Dir e : q) l.add(new Step(e == Dir.EAST ? map[0] : map[1], 0));
+            }
+        }
+        l.addAll(climb(Dir.SOUTH, 6, 0));
+        return l;
+    }
+
+    /** {@link #sCurve} with a ramp up on the straight where its two arcs meet. */
+    static List<Step> sCurveRamp(int r) {
+        List<Step> l = new ArrayList<>(flat(sCurve(r)));
+        int mid = l.size() / 2;
+        for (int off = 0; off < l.size(); off++) {
+            for (int i : new int[] {mid + off, mid - off}) {
+                if (i < 1 || i >= l.size() - 1) continue;
+                Dir d = l.get(i).dir();
+                if (l.get(i - 1).dir() == d && l.get(i + 1).dir() == d) {
+                    l.set(i, new Step(d, 1));
+                    return l;
+                }
+            }
+        }
+        throw new IllegalStateException("no straight in the S-curve");
+    }
+
+    /** How far below its start a walk goes. */
+    static int dip(List<Step> steps) {
+        int y = 0, dip = 0;
+        for (Step st : steps) {
+            y += st.dy();
+            dip = Math.max(dip, -y);
+        }
+        return dip;
+    }
+
     static List<Dir> repeat(Dir d, int k) {
         List<Dir> l = new ArrayList<>();
         for (int i = 0; i < k; i++) l.add(d);

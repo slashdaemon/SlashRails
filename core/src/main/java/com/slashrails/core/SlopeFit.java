@@ -44,11 +44,6 @@ final class SlopeFit {
     static final double LOW_LIFT = 0.2;
     /** Half a minecart's length (0.98): the reach of its box ahead of and behind the curve point. */
     static final double HALF_CART = 0.49;
-    /**
-     * Ascending rails keep to their axis in plan view. Ramps inside plan curves (diagonal climbs,
-     * spirals) are fitted freely once the server checks the cart's swept volume.
-     */
-    static final boolean RISE_TIGHT = true;
     /** Refits that raise bounds where the curve dipped into a block between control points. */
     private static final int SINK_ROUNDS = 6;
     private static final double SINK_STEP = 0.05;
@@ -102,8 +97,10 @@ final class SlopeFit {
         double[] tol = new double[p];
         for (int k = 0; k < p; k++) {
             RailNode r = nodes.get(railOf[k]);
-            boolean keepToAxis = (tight != null && tight[railOf[k]]) || (RISE_TIGHT && r.ascending());
-            tol[k] = keepToAxis ? CurveFitter.TIGHT : CurveFitter.TOLERANCE;
+            // Ramps are fitted freely in plan, like flat rails (diagonal climbs, spirals): the server
+            // sweeps a cart box along the curve and marks rails tight where it would hit a block
+            // (Clearance.sweep), and those keep to the vanilla line.
+            tol[k] = tight != null && tight[railOf[k]] ? CurveFitter.TIGHT : CurveFitter.TOLERANCE;
         }
 
         // ---- plan view: exactly as CurveFitter fits a flat run ----

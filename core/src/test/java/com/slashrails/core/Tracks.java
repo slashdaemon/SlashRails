@@ -134,6 +134,66 @@ final class Tracks {
                 flat(Dir.EAST, 8));
     }
 
+    /**
+     * A diagonal climb: a staircase heading north-east (two rails east, one north) whose east steps
+     * are ramps, so each step climbs a block (corner, ramp, corner, ...), between east approaches.
+     */
+    static List<Step> diagonalClimb(int periods) {
+        List<Step> l = flat(Dir.EAST, 6);
+        for (int i = 0; i < periods; i++) {
+            l.add(Step.flat(Dir.EAST));
+            l.add(new Step(Dir.EAST, 1));
+            l.add(Step.flat(Dir.NORTH));
+        }
+        l.addAll(flat(Dir.EAST, 6));
+        return l;
+    }
+
+    /**
+     * A helix going down: per lap, four sides of a straight with one ramp down, joined by quarter
+     * arcs of radius {@code r}; each lap lies four blocks under the last, over the same columns. The
+     * last lap leaves southward after its fourth side instead of turning back east (an exit east would
+     * run under the last lap's first side, too close below it).
+     */
+    static List<Step> helixDown(int r, int laps) {
+        List<Dir> q = quarterArc(r);
+        Dir[][] rot = {
+            {Dir.EAST, Dir.NORTH}, {Dir.NORTH, Dir.WEST}, {Dir.WEST, Dir.SOUTH}, {Dir.SOUTH, Dir.EAST}
+        };
+        List<Step> l = flat(Dir.EAST, 6);
+        for (int lap = 0; lap < laps; lap++) {
+            for (int k = 0; k < 4; k++) {
+                Dir[] map = rot[k];
+                Dir d = map[0];
+                l.add(Step.flat(d));
+                l.add(new Step(d, -1));
+                l.add(Step.flat(d));
+                l.add(Step.flat(d));
+                if (lap == laps - 1 && k == 3) break;
+                for (Dir e : q) l.add(Step.flat(e == Dir.EAST ? map[0] : map[1]));
+            }
+        }
+        l.addAll(flat(Dir.SOUTH, 6));
+        return l;
+    }
+
+    /** {@link #sCurve} with a ramp up on the straight where its two arcs meet. */
+    static List<Step> sCurveRamp(int r) {
+        List<Step> l = new ArrayList<>(flat(sCurve(r)));
+        int mid = l.size() / 2;
+        for (int off = 0; off < l.size(); off++) {
+            for (int i : new int[] {mid + off, mid - off}) {
+                if (i < 1 || i >= l.size() - 1) continue;
+                Dir d = l.get(i).dir();
+                if (l.get(i - 1).dir() == d && l.get(i + 1).dir() == d) {
+                    l.set(i, new Step(d, 1));
+                    return l;
+                }
+            }
+        }
+        throw new IllegalStateException("no straight in the S-curve");
+    }
+
     static List<Step> valley(int ramp, int bottom) {
         return concat(flat(Dir.EAST, 8), climb(Dir.EAST, ramp, -1), flat(Dir.EAST, bottom), climb(Dir.EAST, ramp, 1),
                 flat(Dir.EAST, 8));

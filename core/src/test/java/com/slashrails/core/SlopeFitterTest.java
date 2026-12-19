@@ -50,6 +50,9 @@ class SlopeFitterTest {
         boolean[] low = new boolean[valley.size()];
         Arrays.fill(low, true);
         l.add(new Fixture("low-headroom valley", valley, false, low));
+        l.add(new Fixture("diagonal climb", Tracks.open3(Tracks.diagonalClimb(4)), false));
+        l.add(new Fixture("helix down", Tracks.open3(Tracks.helixDown(4, 2)), false));
+        l.add(new Fixture("S-curve with a ramp", Tracks.open3(Tracks.sCurveRamp(8)), false));
         return l;
     }
 
@@ -68,16 +71,21 @@ class SlopeFitterTest {
         for (Fixture f : fixtures()) {
             SmoothCurve c = f.fit();
             assertTrue(c.sloped(), f.name());
-            Map<Long, RailNode> byColumn = new HashMap<>();
-            for (RailNode r : f.nodes()) byColumn.put(column(r.x(), r.z()), r);
+            // A helix has several rails in one column: take the one the point is riding over.
+            Map<Long, List<RailNode>> byColumn = new HashMap<>();
+            for (RailNode r : f.nodes()) byColumn.computeIfAbsent(column(r.x(), r.z()), k -> new ArrayList<>()).add(r);
             double lift = f.lowHeadroom() != null ? SlopeFit.LOW_LIFT : SlopeFit.LIFT;
             for (double s = 0; s <= c.length(); s += 0.05) {
                 Pt p = c.pointAt(s);
-                RailNode r = byColumn.get(column((int) Math.floor(p.x()), (int) Math.floor(p.z())));
-                if (r == null) continue; // cutting across a corner, between columns
+                List<RailNode> col = byColumn.get(column((int) Math.floor(p.x()), (int) Math.floor(p.z())));
+                if (col == null) continue; // cutting across a corner, between columns
+                RailNode r = col.get(0);
+                for (RailNode q : col) if (Math.abs(q.y() + 0.5 - p.y()) < Math.abs(r.y() + 0.5 - p.y())) r = q;
                 double top = r.y() + CurveFitter.RAIL_HEIGHT + (r.ascending() ? 1 : 0);
                 assertTrue(p.y() >= r.y() - EPS, f.name() + ": sunk to " + p.y() + " in the block at y=" + r.y() + " (s=" + s + ")");
-                assertTrue(p.y() <= top + lift + 0.1, f.name() + ": " + p.y() + " is more than the lift above " + top + " (s=" + s + ")");
+                // The height profile is fitted against the vanilla path's arc length; where the curve cuts
+                // an arc just before a ramp, its column runs a little ahead of that path: 0.15 of slack.
+                assertTrue(p.y() <= top + lift + 0.15, f.name() + ": " + p.y() + " is more than the lift above " + top + " (s=" + s + ")");
             }
         }
     }
@@ -197,6 +205,49 @@ class SlopeFitterTest {
     }
 
     @Test
+    void rampsInPlanCurvesAreSmoothedInPlan() {
+        // Ramps are fitted freely in plan: a diagonal climb turns no more sharply than the same
+        // staircase laid flat.
+        List<Tracks.Step> climb = Tracks.diagonalClimb(4);
+        List<Tracks.Step> flat = new ArrayList<>();
+        for (Tracks.Step st : climb) flat.add(Tracks.Step.flat(st.dir()));
+        double sloped = maxTurn(CurveFitter.fit(Tracks.open3(climb), false), TICK);
+        double level = maxTurn(CurveFitter.fit(Tracks.open3(flat), false), TICK);
+        assertTrue(sloped <= level + 5, "diagonal climb turns " + sloped + " deg/tick, flat staircase " + level);
+        assertTrue(sloped < 30, "diagonal climb turns " + sloped + " deg/tick (vanilla 45-90)");
+    }
+
+    @Test
+    void helixLapsStayApart() {
+        // Points one lap apart share a column but must stay a lap's drop apart, and each projects to
+        // its own lap.
+        SmoothCurve c = CurveFitter.fit(Tracks.open3(Tracks.helixDown(4, 2)), false);
+        for (double s = 0; s < c.length(); s += 0.5) {
+            Pt p = c.pointAt(s);
+            assertEquals(s, c.project(p.x(), p.y(), p.z(), Double.NaN, 0), 1e-3, "s=" + s);
+        }
+        assertEquals(64.0625, c.pointAt(0).y(), 1e-6);
+        assertEquals(56.0625, c.pointAt(c.length()).y(), 1e-6);
+    }
+
+    @Test
+    void helixTurnsLikeItsArcs() {
+        // Radius-4 arcs: about 6 degrees per 0.4 blocks; the curve must not kink anywhere, the end
+        // of a lap under the approach included.
+        SmoothCurve c = CurveFitter.fit(Tracks.open3(Tracks.helixDown(4, 2)), false);
+        double worst = 0, at = 0;
+        for (double s = 0; s + TICK <= c.length(); s += 0.05) {
+            Pt a = c.tangentAt(s), b = c.tangentAt(s + TICK);
+            double turn = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, a.x() * b.x() + a.z() * b.z()))));
+            if (turn > worst) {
+                worst = turn;
+                at = s;
+            }
+        }
+        assertTrue(worst < 15, "helix turns " + worst + " deg per " + TICK + " at s=" + at + " of " + c.length());
+    }
+
+    @Test
     void flatRunsAreUntouched() {
         // A run without ascending rails has no height profile at all.
         assertFalse(CurveFitter.fit(Tracks.open(Tracks.staircase(3, 4)), false).sloped());
@@ -233,6 +284,16 @@ class SlopeFitterTest {
     }
 
     // ---- helpers --------------------------------------------------------------------------
+
+    static double maxTurn(SmoothCurve c, double step) {
+        double worst = 0;
+        for (double s = 0; s + step <= c.length(); s += 0.05) {
+            Pt a = c.tangentAt(s), b = c.tangentAt(s + step);
+            double dot = Math.max(-1, Math.min(1, a.x() * b.x() + a.z() * b.z()));
+            worst = Math.max(worst, Math.toDegrees(Math.acos(dot)));
+        }
+        return worst;
+    }
 
     static double maxPitchChange(SmoothCurve c, double step) {
         double worst = 0;

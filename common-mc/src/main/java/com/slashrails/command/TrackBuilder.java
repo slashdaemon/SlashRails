@@ -57,6 +57,10 @@ final class TrackBuilder {
     static Fixture build3(ServerLevel level, BlockPos origin, List<TestTracks.Step> steps, boolean closed,
                           Options o) {
         boolean trench = o.trench(), ramp = o.ramp();
+        // A walk deeper than a valley's three blocks (a helix going down) starts higher, so it never
+        // reaches bedrock in a superflat world.
+        int dip = TestTracks.dip(steps);
+        if (dip > 3) origin = origin.above(dip - 3);
         List<RailNode> nodes = closed ? closedNodes(origin, steps) : openNodes(origin, steps);
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
@@ -73,9 +77,14 @@ final class TrackBuilder {
 
         int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
         // A pillar under every rail above the floor: rails need a block below, and an ascending rail
-        // needs one beside its high end (the next rail's support).
+        // needs one beside its high end (the next rail's support). A walk that passes over itself (a
+        // helix) stands on single blocks instead: a pillar would rise right beside the lap below.
+        java.util.Set<Long> columns = new java.util.HashSet<>();
+        boolean overlaps = false;
+        for (RailNode n : nodes) overlaps |= !columns.add(((long) n.x() << 32) ^ (n.z() & 0xffffffffL));
         for (RailNode n : nodes) {
-            for (int py = minY; py < n.y(); py++) {
+            int from = overlaps ? n.y() - 1 : minY;
+            for (int py = from; py < n.y(); py++) {
                 level.setBlock(new BlockPos(n.x(), py, n.z()), Blocks.SMOOTH_STONE.defaultBlockState(), flags);
             }
         }
