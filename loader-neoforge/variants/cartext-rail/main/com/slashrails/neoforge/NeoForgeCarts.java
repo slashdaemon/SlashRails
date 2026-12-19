@@ -17,6 +17,10 @@ final class NeoForgeCarts {
         return Carts.vanillaMaxSpeed(cart);
     }
 
+    static double slopeSlide(AbstractMinecart cart) {
+        return 0.0078125;
+    }
+
     static void onMinecartPass(BlockState rail, Level level, BlockPos pos, AbstractMinecart cart) {
         if (rail.getBlock() instanceof BaseRailBlock block) {
             block.onMinecartPass(rail, level, pos, cart);

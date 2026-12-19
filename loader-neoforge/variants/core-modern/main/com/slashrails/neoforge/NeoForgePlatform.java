@@ -55,6 +55,11 @@ final class NeoForgePlatform implements Platform {
     }
 
     @Override
+    public double slopeSlide(AbstractMinecart cart) {
+        return NeoForgeCarts.slopeSlide(cart);
+    }
+
+    @Override
     public Path configDir() {
         return FMLPaths.CONFIGDIR.get();
     }

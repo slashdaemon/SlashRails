@@ -381,6 +381,28 @@ term, y snapping, the vertical offset bound, sloped open ends, and a cart stoppe
 The `Platform.slopeSlide(cart)` hook from S0 (§1.1a) supplies the slide; `cart.isInWater()` is
 the same call in every band.
 
+*Done.* What the self-test taught (S7's fixtures came forward to measure it):
+- **The slide is tied to the rail, not the curve's grade.** Grade-scaled slide spreads vanilla's
+  1/128 a tick over the rounded ends, where a climbing cart is slowest, and cost about 0.05 of speed
+  per hill. Now: while the rail that owns the cart's arc length is ascending, the full slide toward
+  its low end, as vanilla. The energy term `(hOld - hNew) x 0.05` after the slowdown, turning the
+  cart round when it goes negative, also as vanilla.
+- **Rail effects come from the rail under the cart when the tick starts** (vanilla's
+  `moveAlongTrack` gets the pre-move rail). 0.3.x used the rail after the move, which skipped one
+  of three powered-rail boosts for a ridden cart (rider factor 0.75): every ridden ride with a
+  powered start ended about 0.05 slower than vanilla, flat runs included. Fixed for all runs; end
+  speeds now match vanilla within about 0.01 on flat and sloped fixtures.
+- **"Blocked" needs something at the target.** The collision move stays (its side effects), but a
+  short move only counts as hitting something when a box slimmed by 0.25 a side doesn't fit at the
+  target, with its floor at the rail's support level on sloped runs (vanilla lifts a cart on a ramp
+  by a block while it moves, so the block under the next rail up is never in its way). Scrapes at
+  trench corners no longer stop a faster cart; a block on the track still does. S1's kill path was
+  not needed.
+- **Known difference:** a crest is rounded a few hundredths of a block over the plateau (S2, so the
+  track doesn't sink into the top block's edge). A cart crawling over a plateau at under about
+  0.002 blocks a tick stops at that hump, where vanilla would creep over the edge. The backwards
+  hill fixture is 2 high so it tests the ride, not that edge.
+
 ### S6 — Client
 
 Needs S2 and S4. The `CartPose` slot lookup, `TrackMesh` normals per loader variant (Fabric
@@ -410,6 +432,19 @@ Needs S3, S5 and S6.
   - **speed parity**: the smoothed ride's speed at the end of a hill fixture is within a set
     margin of the vanilla ride, and it never stalls where vanilla gets over. Existing coasters
     must keep working.
+
+*Done (with S5).* `TestTracks.Step`, 3D `TrackBuilder` (pillars, ascending shapes, options for no
+powered start, powered ramps, a detector on a ramp, a roof, a powered loop) and the nine cases.
+The ramp case keeps its fixture and smooths with `smoothSlopes` off for its run, which also covers
+the toggle. Criteria: pitch change per tick at most 12 degrees (20 in the tunnel); where vanilla
+reaches the end, the smoothed ride does, at a speed within max(0.05, 15%) of vanilla's (loops: it
+laps, since vanilla's zigzag corners gain speed); where vanilla rolls back or stops, so does the
+smoothed ride. Direction reversals reset the turn and pitch baselines. Every case prints end
+speeds, and collision stops with where the cart ended. Notes: a vanilla cart can't climb out of a
+1-high tunnel with the roof right over the ramp's ends (it lifts a block leaving a ramp), so the
+fixture's roof is 2 high within two rails of a ramp; that case is still weak (vanilla stops in it,
+so it only checks the smoothed ride stops too) and is revisited in S8. First run, 1.21.1 Fabric:
+max pitch change 4-12 degrees a tick (vanilla 26-44).
 
 ### S8 — All bands
 

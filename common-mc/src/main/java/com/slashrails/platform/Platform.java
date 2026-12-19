@@ -37,6 +37,14 @@ public interface Platform {
         return state.getValue(((BaseRailBlock) state.getBlock()).getShapeProperty());
     }
 
+    /**
+     * Vanilla's per-tick slide toward the low end of a slope, before the x0.2 in water. Forge and
+     * NeoForge 21.1 and older let a cart change it ({@code getSlopeAdjustment}); elsewhere it is 1/128.
+     */
+    default double slopeSlide(AbstractMinecart cart) {
+        return 0.0078125;
+    }
+
     /** Whether this build can serve clients without SlashRails (server-only builds, via Polymer). */
     default boolean supportsVanillaClients() {
         return false;

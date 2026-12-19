@@ -26,7 +26,7 @@ ext.railsRenameSets = [
                 (/net\.minecraft\.client\.renderer\.RenderType\b/)                                                                      : 'net.minecraft.client.renderer.rendertype.RenderType',
                 (/\bRenderType\.lines\(\)/)                                                                                             : 'net.minecraft.client.renderer.rendertype.RenderTypes.lines()',
                 (/\.getMainCamera\(\)\.getPosition\(\)/)                                                                                : '.getMainCamera().position()',
-                (/\.activateMinecart\(nowPos/)                                                                                          : '.activateMinecart(level, nowPos',
+                (/\.activateMinecart\(railPos/)                                                                                          : '.activateMinecart(level, railPos',
         ],
         // MC 26.1: Player#displayClientMessage(msg, overlay=true) -> sendOverlayMessage(msg); block-model
         // types move to client.renderer.block(.dispatch); particle sprites become materials.

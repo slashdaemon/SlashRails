@@ -30,25 +30,33 @@ final class TrackBuilder {
         }
     }
 
+    /**
+     * @param trench         wall in the middle third of the track on both sides (a 1-wide cutting)
+     * @param ramp           lead in with vanilla rails one block lower and an ascending rail up to the
+     *                       first rail (with slope smoothing off the run stops at the slope, so a cart
+     *                       crosses from vanilla onto the curve)
+     * @param noPower        no powered rail near the start
+     * @param boostRamp      every ascending rail is a powered rail on a redstone block
+     * @param detectorOnRamp the detector rail is the middle ascending rail instead of near the end
+     * @param ceiling        a roof right over the vanilla cart's top: y+1 over flat rails, y+2 over
+     *                       ascending ones and the two rails either side of them (a 1-high tunnel)
+     * @param loopBoost      a closed loop gets a powered rail on its second rail
+     */
+    record Options(boolean trench, boolean ramp, boolean noPower, boolean boostRamp, boolean detectorOnRamp,
+                   boolean ceiling, boolean loopBoost) {
+        static final Options NONE = new Options(false, false, false, false, false, false, false);
+    }
+
     private TrackBuilder() {
     }
 
     static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed) {
-        return build3(level, origin, TestTracks.flat(steps), closed, false, false);
+        return build3(level, origin, TestTracks.flat(steps), closed, Options.NONE);
     }
 
-    static Fixture build(ServerLevel level, BlockPos origin, List<Dir> steps, boolean closed, boolean trench,
-                         boolean ramp) {
-        return build3(level, origin, TestTracks.flat(steps), closed, trench, ramp);
-    }
-
-    /**
-     * @param trench wall in the middle third of the track on both sides (a 1-wide cutting)
-     * @param ramp   lead in with vanilla rails one block lower and an ascending rail up to the first
-     *               rail (the run stops at the slope, so a cart crosses from vanilla onto the curve)
-     */
     static Fixture build3(ServerLevel level, BlockPos origin, List<TestTracks.Step> steps, boolean closed,
-                          boolean trench, boolean ramp) {
+                          Options o) {
+        boolean trench = o.trench(), ramp = o.ramp();
         List<RailNode> nodes = closed ? closedNodes(origin, steps) : openNodes(origin, steps);
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
@@ -73,8 +81,14 @@ final class TrackBuilder {
         }
         int poweredAt = -1, detectorAt = -1;
         if (!closed && nodes.size() >= 16) {
-            poweredAt = 3;
+            poweredAt = o.noPower() ? -1 : 3;
             detectorAt = nodes.size() - 4;
+        }
+        if (closed && o.loopBoost()) poweredAt = 1;
+        if (o.detectorOnRamp()) {
+            List<Integer> ramps = new ArrayList<>();
+            for (int i = 0; i < nodes.size(); i++) if (nodes.get(i).ascending()) ramps.add(i);
+            if (!ramps.isEmpty()) detectorAt = ramps.get(ramps.size() / 2);
         }
         BlockPos lamp = null;
         // Two passes: placing a rail re-shapes it from its neighbours; setting the shape on an
@@ -85,7 +99,11 @@ final class TrackBuilder {
                 BlockPos p = new BlockPos(n.x(), n.y(), n.z());
                 RailShape shape = n.ascending() ? ascending(n.rise()) : shapeOf(n.a(), n.b());
                 BlockState state;
-                if (i == poweredAt) {
+                if (o.boostRamp() && n.ascending() && i != detectorAt) {
+                    level.setBlock(p.below(), Blocks.REDSTONE_BLOCK.defaultBlockState(), flags);
+                    state = Blocks.POWERED_RAIL.defaultBlockState()
+                            .setValue(PoweredRailBlock.SHAPE, shape).setValue(PoweredRailBlock.POWERED, true);
+                } else if (i == poweredAt) {
                     level.setBlock(p.below(), Blocks.REDSTONE_BLOCK.defaultBlockState(), flags);
                     state = Blocks.POWERED_RAIL.defaultBlockState()
                             .setValue(PoweredRailBlock.SHAPE, shape).setValue(PoweredRailBlock.POWERED, true);
@@ -114,6 +132,20 @@ final class TrackBuilder {
                         level.setBlock(w.above(), Blocks.STONE_BRICKS.defaultBlockState(), flags);
                     }
                 }
+            }
+        }
+        if (o.ceiling()) {
+            for (int i = 0; i < nodes.size(); i++) {
+                RailNode n = nodes.get(i);
+                // A vanilla cart lifts its body over the rails around a ramp's ends (its position is
+                // pushed up a block as it leaves a ramp): the roof sits a block higher there, as a
+                // vanilla cart needs to get through.
+                boolean nearRamp = false;
+                for (int k = Math.max(0, i - 2); k <= Math.min(nodes.size() - 1, i + 2); k++) {
+                    nearRamp |= nodes.get(k).ascending();
+                }
+                BlockPos roof = new BlockPos(n.x(), n.y() + (nearRamp ? 2 : 1), n.z());
+                level.setBlock(roof, Blocks.STONE_BRICKS.defaultBlockState(), flags);
             }
         }
         TestTracks.Step startDir = steps.get(0);

@@ -129,4 +129,24 @@ final class TestTracks {
         }
         return l;
     }
+
+    /**
+     * A closed coaster loop: an east straight with a 1-high hill (flat 3, up 1, flat 3, down 1,
+     * flat 3), quarter arcs of radius {@code r} and plain straights round the other three sides.
+     */
+    static List<Step> coaster(int r) {
+        List<Dir> q = quarterArc(r);
+        Dir[][] rot = {
+            {Dir.EAST, Dir.NORTH}, {Dir.NORTH, Dir.WEST}, {Dir.WEST, Dir.SOUTH}, {Dir.SOUTH, Dir.EAST}
+        };
+        Dir[] straight = {Dir.NORTH, Dir.WEST, Dir.SOUTH};
+        int[] len = {4, 11, 4};
+        List<Step> l = concat(climb(Dir.EAST, 3, 0), climb(Dir.EAST, 1, 1), climb(Dir.EAST, 3, 0),
+                climb(Dir.EAST, 1, -1), climb(Dir.EAST, 3, 0));
+        for (int k = 0; k < 4; k++) {
+            for (Dir d : q) l.add(new Step(d == Dir.EAST ? rot[k][0] : rot[k][1], 0));
+            if (k < 3) l.addAll(climb(straight[k], len[k], 0));
+        }
+        return l;
+    }
 }

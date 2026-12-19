@@ -23,7 +23,10 @@ import java.util.List;
  * Unattended end-to-end check, runnable from a dedicated server console: for each fixture, ride a
  * loaded cart over the vanilla track, then over the smoothed track, and compare. A smoothed ride
  * passes when the cart never leaves the rails, reaches the far end (or laps a loop), stays within
- * the fixture's turn limit per tick, and trips the detector rail's lamp.
+ * the fixture's turn limit per tick, and trips the detector rail's lamp. Cases over hills and
+ * valleys also hold the change in pitch per tick to a limit, and must match the vanilla ride: reach
+ * the end where vanilla does (at a speed within max(0.05, 15%) of vanilla's), and roll back where
+ * vanilla rolls back.
  */
 public final class SelfTest {
 
@@ -32,15 +35,40 @@ public final class SelfTest {
      *             friction: it coasts to a stop, so it only has to stay on the curve, not finish); or
      *             a fuelled furnace cart (no rider; its push has to follow the curve)
      */
-    private record Case(String name, List<Dir> steps, boolean closed, double turnLimit, boolean trench, CartKind cart,
-                        boolean ramp, boolean reverse) {
+    private record Case(String name, List<TestTracks.Step> steps, boolean closed, double turnLimit, boolean trench,
+                        CartKind cart, boolean ramp, boolean reverse, TrackBuilder.Options options, double pitchLimit,
+                        boolean parity, boolean flatOnly) {
         Case(String name, List<Dir> steps, boolean closed, double turnLimit) {
             this(name, steps, closed, turnLimit, false, CartKind.RIDDEN, false, false);
+        }
+
+        Case(String name, List<Dir> steps, boolean closed, double turnLimit, boolean trench, CartKind cart,
+             boolean ramp, boolean reverse) {
+            this(name, TestTracks.flat(steps), closed, turnLimit, trench, cart, ramp, reverse,
+                    new TrackBuilder.Options(trench, ramp, false, false, false, false, false), Double.NaN, false, ramp);
+        }
+
+        /** A case over hills or valleys: pitch limit and parity with the vanilla ride. */
+        static Case slope(String name, List<TestTracks.Step> steps, boolean closed, CartKind cart, boolean reverse,
+                          TrackBuilder.Options options) {
+            return new Case(name, steps, closed, Double.NaN, false, cart, false, reverse, options, PITCH_LIMIT, true,
+                    false);
         }
 
         boolean hopper() {
             return cart == CartKind.HOPPER;
         }
+    }
+
+    /** Most pitch change per tick on a smoothed hill or valley (vanilla snaps 45 degrees at once). */
+    private static final double PITCH_LIMIT = 12;
+    /** Under a low roof the curve may barely rise above the vanilla line, so it bends harder. */
+    private static final double TUNNEL_PITCH_LIMIT = 20;
+    private static final TrackBuilder.Options PLAIN = TrackBuilder.Options.NONE;
+
+    private static Case withPitch(Case c, double limit) {
+        return new Case(c.name(), c.steps(), c.closed(), c.turnLimit(), c.trench(), c.cart(), c.ramp(), c.reverse(),
+                c.options(), limit, c.parity(), c.flatOnly());
     }
 
     private enum Phase { VANILLA, SMOOTH }
@@ -51,6 +79,14 @@ public final class SelfTest {
         Vec3 last;
         double lastHeading = Double.NaN;
         double maxTurn;
+        double lastPitch = Double.NaN;
+        double lastDx, lastDz;
+        double maxPitch;
+        double maxY = Double.NEGATIVE_INFINITY;
+        double endSpeed;
+        int slowTicks;
+        int blockedAtStart;
+        boolean rolledBack;
         String worstAt = "";
         double travelled;
         int ticks;
@@ -74,6 +110,12 @@ public final class SelfTest {
     private TrackBuilder.Fixture fixture;
     private Ride ride;
     private double vanillaTurn;
+    private double vanillaPitch;
+    private boolean vanillaReached;
+    private boolean vanillaRolledBack;
+    private double vanillaEndSpeed;
+    private String vanillaEnd = "";
+    private boolean savedSlopes;
     private int passed;
     private final List<long[]> forced = new ArrayList<>();
 
@@ -98,6 +140,24 @@ public final class SelfTest {
         cases.add(new Case("furnace cart, loop r=10", TestTracks.loop(10), true, 8, false, CartKind.FURNACE, false, false));
         cases.add(new Case("entering from vanilla track up a ramp", TestTracks.staircase(3, 6), false, 5, false, CartKind.RIDDEN, true, false));
         cases.add(new Case("staircase 1:3 ridden backwards", TestTracks.staircase(3, 6), false, 5, false, CartKind.RIDDEN, false, true));
+        // Slopes. Each is ridden vanilla first; the smoothed ride has to match it.
+        cases.add(Case.slope("hill 3, powered start", TestTracks.hill(3, 4), false, CartKind.RIDDEN, false, PLAIN));
+        cases.add(Case.slope("hill 8 without enough speed (rolls back)", TestTracks.hill(8, 2), false, CartKind.RIDDEN,
+                false, new TrackBuilder.Options(false, false, true, false, false, false, false)));
+        cases.add(Case.slope("valley 3, coasting", TestTracks.valley(3, 4), false, CartKind.RIDDEN, false, PLAIN));
+        cases.add(Case.slope("booster ramp, hill 4", TestTracks.hill(4, 4), false, CartKind.RIDDEN, false,
+                new TrackBuilder.Options(false, false, true, true, false, false, false)));
+        cases.add(Case.slope("detector rail on a ramp", TestTracks.hill(3, 4), false, CartKind.RIDDEN, false,
+                new TrackBuilder.Options(false, false, false, false, true, false, false)));
+        cases.add(withPitch(Case.slope("valley 3 in a 1-high tunnel", TestTracks.valley(3, 6), false, CartKind.RIDDEN,
+                false, new TrackBuilder.Options(false, false, false, false, false, true, false)), TUNNEL_PITCH_LIMIT));
+        cases.add(Case.slope("coaster loop with a hill", TestTracks.coaster(6), true, CartKind.RIDDEN, false,
+                new TrackBuilder.Options(false, false, false, false, false, false, true)));
+        cases.add(Case.slope("furnace cart over a hill", TestTracks.hill(2, 4), false, CartKind.FURNACE, false, PLAIN));
+        // Backwards there is no powered rail before the climb: a 3-high hill leaves a vanilla cart
+        // crawling over the top at under 0.002 blocks a tick, where the curve's crest rounding (a few
+        // hundredths over the plateau) stops it. A 2-high hill tests the ride, not that knife edge.
+        cases.add(Case.slope("hill 2 ridden backwards", TestTracks.hill(2, 4), false, CartKind.RIDDEN, true, PLAIN));
     }
 
     static boolean start(CommandSourceStack source) {
@@ -225,13 +285,21 @@ public final class SelfTest {
     private void begin(Phase p) {
         phase = p;
         Case c = current();
-        fixture = TrackBuilder.build(level, origin, c.steps(), c.closed(), c.trench(), c.ramp());
+        fixture = TrackBuilder.build3(level, origin, c.steps(), c.closed(), c.options());
         if (p == Phase.VANILLA) forceChunks(true);
+        if (p == Phase.SMOOTH && c.flatOnly()) {
+            // With slope smoothing off the run stops at the lead-in ramp, so the cart crosses from
+            // vanilla rails onto the curve. This is also the check of the smoothSlopes toggle.
+            savedSlopes = com.slashrails.Config.smoothSlopes;
+            com.slashrails.Config.smoothSlopes = false;
+        }
         if (p == Phase.SMOOTH) {
             RailNode n = fixture.nodes().get(0);
             RunService.smooth(level, new BlockPos(n.x(), n.y(), n.z()));
+            if (c.flatOnly()) com.slashrails.Config.smoothSlopes = savedSlopes;
         }
         ride = new Ride();
+        ride.blockedAtStart = com.slashrails.ride.CurveRide.blockedStops;
         List<RailNode> ns = fixture.nodes();
         RailNode first = c.reverse() ? ns.get(ns.size() - 2) : ns.get(c.closed() ? 0 : 1);
         double sx = first.x() + 0.5, sy = first.y() + 0.0625, sz = first.z() + 0.5;
@@ -248,6 +316,7 @@ public final class SelfTest {
                 com.slashrails.core.SmoothCurve curve = run.curve();
                 com.slashrails.core.Pt on = curve.pointAt(curve.project(sx, sy, sz, Double.NaN, 0));
                 sx = on.x();
+                sy = on.y();
                 sz = on.z();
             }
         }
@@ -279,6 +348,15 @@ public final class SelfTest {
         double dx = pos.x - r.last.x, dz = pos.z - r.last.z;
         double moved = Math.sqrt(dx * dx + dz * dz);
         r.travelled += moved;
+        if (moved > 0.02 && r.lastDx * dx + r.lastDz * dz < 0) {
+            // The cart turned round (rolled back): a reversal is not a turn or a pitch change.
+            r.lastHeading = Double.NaN;
+            r.lastPitch = Double.NaN;
+        }
+        if (moved > 0.02) {
+            r.lastDx = dx;
+            r.lastDz = dz;
+        }
         if (moved > 0.02 && !r.reached && r.ticks > 2) { // first ticks: the cart settles from its spawn point
             double heading = Math.toDegrees(Math.atan2(dz, dx));
             if (!Double.isNaN(r.lastHeading)) {
@@ -293,6 +371,13 @@ public final class SelfTest {
             }
             r.lastHeading = heading;
         }
+        double dy = pos.y - r.last.y;
+        if (moved > 0.02 && !r.reached && r.ticks > 2) {
+            double pitch = Math.toDegrees(Math.atan2(dy, moved));
+            if (!Double.isNaN(r.lastPitch)) r.maxPitch = Math.max(r.maxPitch, Math.abs(pitch - r.lastPitch));
+            r.lastPitch = pitch;
+        }
+        r.maxY = Math.max(r.maxY, pos.y);
         r.last = pos;
         if (((CartRide) cart).slashrails$runId() != 0) r.onCurve++;
         if (fixture.lamp() != null && level.getBlockState(fixture.lamp()).getValue(RedstoneLampBlock.LIT)) {
@@ -301,6 +386,13 @@ public final class SelfTest {
 
         Case c = current();
         List<RailNode> nodes = fixture.nodes();
+        if (c.parity() && !c.closed() && !r.reached && r.maxY >= fixture.y() + 1) {
+            // Climbed, then came back down past the second rail: it rolled back.
+            RailNode back = c.reverse() ? nodes.get(nodes.size() - 2) : nodes.get(1);
+            RailNode out = c.reverse() ? nodes.get(nodes.size() - 1) : nodes.get(0);
+            double bx = out.x() - back.x(), bz = out.z() - back.z();
+            if ((pos.x - (back.x() + 0.5)) * bx + (pos.z - (back.z() + 0.5)) * bz >= 0) r.rolledBack = true;
+        }
         if (c.closed()) {
             if (r.travelled >= nodes.size() * 0.95) r.reached = true;
         } else {
@@ -315,8 +407,11 @@ public final class SelfTest {
         }
         if (!r.reached && !com.slashrails.ride.Carts.isOnRails(cart)) r.offRails++;
 
-        boolean stalled = r.ticks > 40 && cart.getDeltaMovement().horizontalDistanceSqr() < 1e-6;
-        if (r.reached || r.ticks >= TIMEOUT || stalled || !cart.isAlive()) finishPhase();
+        // Stopped for good, not passing through zero speed at the top of a roll-back.
+        r.slowTicks = cart.getDeltaMovement().horizontalDistanceSqr() < 1e-6 ? r.slowTicks + 1 : 0;
+        boolean stalled = r.ticks > 40 && r.slowTicks >= 10;
+        if (r.reached) r.endSpeed = cart.getDeltaMovement().horizontalDistance();
+        if (r.reached || r.rolledBack || r.ticks >= TIMEOUT || stalled || !cart.isAlive()) finishPhase();
     }
 
     private void finishPhase() {
@@ -326,23 +421,63 @@ public final class SelfTest {
         Case c = current();
         if (phase == Phase.VANILLA) {
             vanillaTurn = r.maxTurn;
+            vanillaPitch = r.maxPitch;
+            vanillaReached = r.reached;
+            vanillaRolledBack = r.rolledBack;
+            vanillaEndSpeed = r.endSpeed;
+            Vec3 vat = r.cart.position();
+            vanillaEnd = String.format("(%.2f, %.2f, %.2f) after %d ticks", vat.x, vat.y - fixture.y(), vat.z, r.ticks);
             begin(Phase.SMOOTH);
             return;
         }
 
         boolean turnOk = Double.isNaN(c.turnLimit()) || r.maxTurn <= c.turnLimit();
-        boolean lampOk = fixture.lamp() == null || r.lampLit;
+        boolean pitchOk = Double.isNaN(c.pitchLimit()) || r.maxPitch <= c.pitchLimit();
+        boolean lampOk = fixture.lamp() == null || r.lampLit || (c.parity() && !vanillaReached);
         boolean finished = r.reached || c.hopper();
         if (c.hopper()) lampOk = true;
-        boolean ok = finished && r.offRails == 0 && turnOk && lampOk && r.onCurve > 0;
+        String parity = r.reached && !c.closed() ? String.format("; end speed vanilla %.3f -> smoothed %.3f",
+                vanillaEndSpeed, r.endSpeed) : "";
+        boolean parityOk = true;
+        if (c.parity()) {
+            if (vanillaReached && c.closed()) {
+                // Vanilla gains speed at every zigzag corner of an arc (its diagonal surge), so a
+                // loop's lap speed isn't comparable: it only has to lap where vanilla laps.
+                parityOk = r.reached;
+            } else if (vanillaReached) {
+                double tol = Math.max(0.05, 0.15 * vanillaEndSpeed);
+                parityOk = r.reached && Math.abs(r.endSpeed - vanillaEndSpeed) <= tol;
+                parity = String.format("; end speed vanilla %.3f -> smoothed %.3f (tolerance %.3f)%s", vanillaEndSpeed,
+                        r.endSpeed, tol, parityOk ? "" : " MISMATCH");
+            } else {
+                finished = true;
+                parityOk = !r.reached && r.rolledBack == vanillaRolledBack;
+                parity = String.format("; vanilla %s at %s -> smoothed %s%s",
+                        vanillaRolledBack ? "rolled back" : "stopped", vanillaEnd, r.reached ? "REACHED THE END"
+                                : r.rolledBack ? "rolled back" : "stopped", parityOk ? "" : " MISMATCH");
+            }
+        }
+        boolean ok = finished && r.offRails == 0 && turnOk && pitchOk && lampOk && parityOk && r.onCurve > 0;
+        int blocked = com.slashrails.ride.CurveRide.blockedStops - r.blockedAtStart;
+        if (blocked > 0 || !ok) {
+            CartRide cr = (CartRide) r.cart;
+            Vec3 at = r.cart.position();
+            parity += String.format("; %d collision stops; ended at (%.2f, %.2f, %.2f) s=%.2f", blocked,
+                    at.x, at.y - fixture.y(), at.z, cr.slashrails$s());
+        }
         if (ok) passed++;
         String line = String.format("%s %s: vanilla max turn %.1f deg/tick -> smoothed %.1f deg/tick%s%s; "
-                        + "%s, %d ticks off rails, %d ticks on curve, %s",
+                        + "%s, %d ticks off rails, %d ticks on curve, %s%s%s",
                 ok ? "PASS" : "FAIL", c.name(), vanillaTurn, r.maxTurn, ok ? "" : r.worstAt,
                 Double.isNaN(c.turnLimit()) ? "" : String.format(" (limit %.0f)", c.turnLimit()),
-                r.reached ? (c.closed() ? "lapped" : "reached the end") : "DID NOT FINISH (" + r.ticks + " ticks)",
+                r.reached ? (c.closed() ? "lapped" : "reached the end")
+                        : r.rolledBack ? "rolled back" : "DID NOT FINISH (" + r.ticks + " ticks)",
                 r.offRails, r.onCurve,
-                fixture.lamp() == null ? "no detector" : (r.lampLit ? "detector lamp lit" : "DETECTOR LAMP NEVER LIT"));
+                fixture.lamp() == null ? "no detector" : (r.lampLit ? "detector lamp lit" : "DETECTOR LAMP NEVER LIT"),
+                c.parity() || r.maxPitch > 0.5 ? String.format("; max pitch change vanilla %.1f -> smoothed %.1f deg/tick%s",
+                        vanillaPitch, r.maxPitch, Double.isNaN(c.pitchLimit()) ? ""
+                                : String.format(" (limit %.0f)", c.pitchLimit())) : "",
+                parity);
         results.add(line);
         say(line);
 

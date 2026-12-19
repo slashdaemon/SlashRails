@@ -77,7 +77,7 @@ public final class SlashRailsCommand {
         CommandSourceStack src = c.getSource();
         ServerLevel level = src.getLevel();
         BlockPos origin = BlockPos.containing(src.getPosition()).offset(3, 0, 0);
-        TrackBuilder.Fixture f = TrackBuilder.build3(level, origin, steps, closed, false, false);
+        TrackBuilder.Fixture f = TrackBuilder.build3(level, origin, steps, closed, TrackBuilder.Options.NONE);
 
         RailNode first = f.nodes().get(closed ? 0 : 1);
         level.addFreshEntity(com.slashrails.ride.Carts.create(level, first.x() + 0.5, first.y() + 0.0625, first.z() + 0.5, com.slashrails.ride.CartKind.RIDDEN));
