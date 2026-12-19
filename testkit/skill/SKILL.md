@@ -22,7 +22,7 @@ Run everything from `SlashRails/` on the Windows PC: `py -3 scripts/testkit.py <
 | `golden check` | `GoldenCurves` on the working tree: flat curves must be bit-identical to 0.3.1. |
 | `build <band…\|all>` | One band (`-PnoRelease`), or `buildAll` (all 28 jars into the node's `build/release`). |
 | `selftest <band…\|all>` | `scripts/selftest.sh`, one band at a time; each case line is reported. |
-| `visual <band…\|default> --yes` | `scripts/visualtest.sh` (11 screenshots per band); runs the band's self-test first if it has no world. **Opens a client window on the node: ask the owner first.** The default set is in `config.json`. |
+| `visual <band…\|default> --yes` | `scripts/visualtest.sh` (11 screenshots per band); runs the band's self-test first if it has no world. On macOS nodes it also records the whole screen (`screencapture -v`, shrunk to `visual-<band>.mp4` with `avconvert`, about 120 MB a band). **Opens a client window on the node: ask the owner first.** The default set is in `config.json`. |
 | `persist <fabric\|neoforge>` | `scripts/persist-test.sh`. |
 | `mp --yes` | `scripts/mp-test.sh` (client window). |
 | `prodtest <targets…\|--all> [--jar <node path>]` | `scripts/prodtest.py` on the jars in the node's `build/release` (run `build all` first). The release gate, about two hours for `--all`. |
@@ -56,3 +56,14 @@ decompiled sources.
   freed (`Projects/CLAUDE.md` cleanup rule).
 - A FAIL can come from the mod or from the testkit. Read the band's `selftest-<band>-console.log`
   (the `[selftest]` lines and any `at com.slashrails` frames) before deciding which.
+
+## Sharing visual-test videos
+
+The raw recordings show the whole desktop: the node's menu bar, the Claude app (the owner's account)
+and, before the game window opens, the Tailscale menu with machine names and IPs. Never share a raw
+`visual-*.mp4`. For review, crop to the game window and trim to the game: each clip starts at the
+red Mojang screen and ends before the window closes. Find both cut points per band with `ffmpeg`
+`signalstats`, then crop, label and concatenate them (x264 CRF 23; six bands come to about 17 MB). Check
+a contact sheet of the result before sending it. On mbp the game window is at `crop=948:560:486:324`
+of the 1920x1240 recording.
+

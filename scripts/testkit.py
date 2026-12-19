@@ -38,6 +38,7 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -652,6 +653,44 @@ def need_unlocked() -> None:
         die("the node's screen is locked: a client window can't take focus. Unlock it and re-run.")
 
 
+def start_recording(mov: Path):
+    """Record the node's whole screen while a client test runs (macOS screencapture), so the owner
+    can review the run remotely. Returns None where there is no recorder."""
+    if platform.system() != "Darwin":
+        log("video: no screen recorder on this node (macOS only)")
+        return None
+    p = subprocess.Popen(["screencapture", "-v", "-x", "-k", str(mov)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    time.sleep(2)
+    if p.poll() is not None:
+        log("video: screencapture exited at once (Screen Recording permission?); no video")
+        return None
+    return p, mov
+
+
+def stop_recording(rec) -> Path | None:
+    """Stop with SIGINT (screencapture then writes the file), shrink to a 1080p MP4 with avconvert."""
+    if not rec:
+        return None
+    p, mov = rec
+    p.send_signal(signal.SIGINT)
+    try:
+        p.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    if not mov.exists():
+        log("video: screencapture wrote no file")
+        return None
+    mp4 = mov.with_suffix(".mp4")
+    r = subprocess.run(["avconvert", "-s", str(mov), "-o", str(mp4), "-p", "Preset1920x1080"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    if r.returncode == 0 and mp4.exists() and mp4.stat().st_size > 0:
+        mov.unlink()
+        return mp4
+    log("video: avconvert failed; keeping the full-size .mov")
+    return mov
+
+
 def v_visual(run: Run, names: list[str]) -> int:
     need_unlocked()
     env = java_env()
@@ -663,7 +702,13 @@ def v_visual(run: Run, names: list[str]) -> int:
         e = env if mc not in NESTED else dict(env, JAVA_HOME=env["JAVA25_HOME"],
                                                  PATH=f"{env['JAVA25_HOME']}/bin:{env['PATH']}")
         t = time.time()
-        rc = sh(["bash", "scripts/visualtest.sh", b], run, f"visual-{b}.out", env=e)
+        rec = start_recording(run.dir / f"visual-{b}.mov")
+        try:
+            rc = sh(["bash", "scripts/visualtest.sh", b], run, f"visual-{b}.out", env=e)
+        finally:
+            video = stop_recording(rec)
+        if video:
+            log(f"video: {video.name} ({video.stat().st_size / 2**20:.1f} MB)")
         shots = sorted((run_dir(b) / "screenshots").glob("slashrails-*.png"))
         dest = run.dir / "screenshots" / b
         dest.mkdir(parents=True, exist_ok=True)
