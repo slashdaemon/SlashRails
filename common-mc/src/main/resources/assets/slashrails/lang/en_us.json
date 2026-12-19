@@ -8,7 +8,7 @@
   "slashrails.reverted": "Reverted %s rails to vanilla",
   "slashrails.op_only": "Only operators can use the Track Smoother on this server",
   "slashrails.fail.not_a_rail": "That isn't a rail",
-  "slashrails.fail.sloped": "Sloped rails can't be smoothed yet — use it on a flat part of the track",
+  "slashrails.fail.sloped": "Slope smoothing is turned off on this server — use it on a flat part of the track",
   "slashrails.fail.too_short": "Too few connected rails to smooth",
   "slashrails.fail.nothing_to_smooth": "This track is already straight",
   "slashrails.fail.fit": "Couldn't fit a curve to this track",

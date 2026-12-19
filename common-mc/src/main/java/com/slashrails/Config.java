@@ -22,6 +22,8 @@ public final class Config {
     public static int maxRunLength = 512;
     /** Server: only operators may use the Track Smoother. */
     public static boolean opOnlyTool = false;
+    /** Server: runs may climb and descend through ascending rails (false: flat runs only, as in 0.3). */
+    public static boolean smoothSlopes = true;
     /** Client: draw the smoothed centre line over every run (debugging aid). */
     public static boolean debugOverlay = false;
     /** Client: preview the run the Track Smoother would smooth while holding it. */
@@ -55,6 +57,7 @@ public final class Config {
         }
         maxRunLength = Math.max(3, Math.min(4096, intOf(p, "maxRunLength", maxRunLength)));
         opOnlyTool = boolOf(p, "opOnlyTool", opOnlyTool);
+        smoothSlopes = boolOf(p, "smoothSlopes", smoothSlopes);
         debugOverlay = boolOf(p, "debugOverlay", debugOverlay);
         toolPreview = boolOf(p, "toolPreview", toolPreview);
         cartLengths = p.getProperty("cartLengths", cartLengths).trim();
@@ -67,6 +70,7 @@ public final class Config {
 
         p.setProperty("maxRunLength", Integer.toString(maxRunLength));
         p.setProperty("opOnlyTool", Boolean.toString(opOnlyTool));
+        p.setProperty("smoothSlopes", Boolean.toString(smoothSlopes));
         p.setProperty("debugOverlay", Boolean.toString(debugOverlay));
         p.setProperty("toolPreview", Boolean.toString(toolPreview));
         p.setProperty("cartLengths", cartLengths);
@@ -77,7 +81,7 @@ public final class Config {
         try {
             Files.createDirectories(file.getParent());
             try (Writer w = Files.newBufferedWriter(file)) {
-                p.store(w, "SlashRails. maxRunLength/opOnlyTool/allowVanillaClients/cartSyncTicks: server. debugOverlay/toolPreview/cartLengths: client.");
+                p.store(w, "SlashRails. maxRunLength/opOnlyTool/smoothSlopes/allowVanillaClients/cartSyncTicks: server. debugOverlay/toolPreview/cartLengths: client.");
             }
         } catch (IOException e) {
             SlashRails.LOG.warn("Could not write {}", file, e);

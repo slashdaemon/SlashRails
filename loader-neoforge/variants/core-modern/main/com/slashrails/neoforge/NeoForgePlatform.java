@@ -7,6 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.fml.loading.FMLPaths;
@@ -44,6 +47,11 @@ final class NeoForgePlatform implements Platform {
     @Override
     public boolean isActivatorRail(BlockState rail) {
         return rail.getBlock() instanceof PoweredRailBlock p && p.isActivatorRail();
+    }
+
+    @Override
+    public RailShape railShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return ((BaseRailBlock) state.getBlock()).getRailDirection(state, level, pos, null);
     }
 
     @Override

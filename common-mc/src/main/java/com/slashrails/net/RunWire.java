@@ -1,6 +1,5 @@
 package com.slashrails.net;
 
-import com.slashrails.core.Dir;
 import com.slashrails.core.RailNode;
 import com.slashrails.run.SmoothRun;
 import net.minecraft.core.BlockPos;
@@ -47,7 +46,7 @@ public final class RunWire {
         for (int i = 0; i < run.size(); i++) {
             RailNode n = run.nodes().get(i);
             buf.writeLong(new BlockPos(n.x(), n.y(), n.z()).asLong());
-            buf.writeByte(n.a().ordinal() * 4 + n.b().ordinal() + (run.tight(i) ? 16 : 0));
+            buf.writeByte(run.railByte(i));
         }
     }
 
@@ -56,15 +55,16 @@ public final class RunWire {
         boolean closed = buf.readBoolean();
         int size = buf.readVarInt();
         if (size > 1 << 16) throw new IllegalArgumentException("run too large: " + size);
-        Dir[] dirs = Dir.values();
         List<RailNode> nodes = new ArrayList<>(size);
         boolean[] tight = new boolean[size];
+        boolean[] low = new boolean[size];
         for (int i = 0; i < size; i++) {
             BlockPos p = BlockPos.of(buf.readLong());
-            int e = buf.readByte();
-            nodes.add(new RailNode(p.getX(), p.getY(), p.getZ(), dirs[(e >> 2) & 3], dirs[e & 3]));
+            int e = buf.readByte() & 0xFF;
+            nodes.add(SmoothRun.node(p, e));
             tight[i] = (e & 16) != 0;
+            low[i] = (e & 128) != 0;
         }
-        return new SmoothRun(id, nodes, closed, tight);
+        return new SmoothRun(id, nodes, closed, tight, low);
     }
 }

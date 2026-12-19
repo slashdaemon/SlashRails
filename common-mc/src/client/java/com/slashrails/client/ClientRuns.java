@@ -26,7 +26,14 @@ public final class ClientRuns {
     private static final Map<Integer, SmoothRun> RUNS = new ConcurrentHashMap<>();
     private static final Map<Long, Slot> SLOTS = new ConcurrentHashMap<>();
 
+    /** The server's {@code smoothSlopes}, from its runs payload, so the tool preview matches it. */
+    private static volatile boolean serverSlopes = true;
+
     private ClientRuns() {
+    }
+
+    public static boolean serverSlopes() {
+        return serverSlopes;
     }
 
     @Nullable

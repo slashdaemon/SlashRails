@@ -36,7 +36,7 @@ public final class RunService {
     /** Smooth the run through {@code clicked}; returns the message for the player. */
     public static Component smooth(ServerLevel level, BlockPos clicked) {
         SmoothRunRegistry registry = SmoothRunRegistry.get(level);
-        RunDetector.Result r = RunDetector.detect(level, clicked, Config.maxRunLength, registry::contains);
+        RunDetector.Result r = RunDetector.detect(level, clicked, Config.maxRunLength, registry::contains, Config.smoothSlopes);
         if (!r.ok()) {
             return com.slashrails.Texts.tr("slashrails.fail." + r.failure().name().toLowerCase(Locale.ROOT));
         }
@@ -94,10 +94,10 @@ public final class RunService {
             if (run == null) continue;
             BlockState state = level.getBlockState(pos);
             RailNode node = nodeAt(run, pos);
-            if (node == null || !RailGeometry.matches(state, node)) {
+            if (node == null || !RailGeometry.matches(level, pos, state, node)) {
                 registry.remove(run);
                 RemoveRunPayload removed = new RemoveRunPayload(run.id());
-        broadcast(level, p -> Platform.get().sendRemove(p, removed));
+                broadcast(level, p -> Platform.get().sendRemove(p, removed));
             }
         }
     }

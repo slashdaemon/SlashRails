@@ -342,6 +342,19 @@ compares the rise too).
 Remove the `slashrails.fail.sloped` key, or reword it for the remaining case (a modded rail
 shape the walk can't read). There is one lang file today.
 
+*Done.* `Platform.railShape` (Forge and both NeoForge cores use `getRailDirection(…, null)`);
+`RailGeometry.node` reads the rise; `RunDetector` links neighbours with the same rule as
+`CurveFitter.validate` (one block up past a high exit, one block down to a ramp rising back), and
+`Config.smoothSlopes` (server, default true) stops the walk at ascending rails when off. The
+`sloped` key now says slope smoothing is off on this server. No rename set was needed: the ramp
+shapes are read by enum constant. `Clearance` returns tight and low headroom; it ignores the
+blocks under the run's own rails (a ramp's high rail stands on a block beside the ramp), checks
+one block higher beside ascending rails, and flags low headroom at y+1 (y+1..2 on a ramp). Two
+pieces of S4 landed here because a sloped run must not be saved in a form 0.3.x misreads: the
+per-rail byte (bits 32/64 rise, 128 low headroom, read with `& 0xFF`) in saves and the wire, and
+sloped runs saved under `SlopeRuns`. Checked: 6 bands build, `golden check`, `selftest`
+1.21.1-fabric and 26.2-neoforge 16/16.
+
 ### S4 — Storage and wire
 
 Needs S2 and S3. The per-rail bits, the `SlopeRuns` save key, the NeoForge registrar bump in

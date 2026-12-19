@@ -90,10 +90,12 @@ public final class CurveOverlay {
         previewPos = pos.immutable();
         previewTick = now;
         previewCurve = null;
-        RunDetector.Result r = RunDetector.detect(mc.level, pos, Config.maxRunLength, p -> ClientRuns.at(p) != null);
+        RunDetector.Result r = RunDetector.detect(mc.level, pos, Config.maxRunLength, p -> ClientRuns.at(p) != null,
+                ClientRuns.serverSlopes());
         if (r.ok()) {
             try {
-                previewCurve = CurveFitter.fit(r.nodes(), r.closed(), Clearance.compute(mc.level, r.nodes(), r.closed()));
+                Clearance.Result room = Clearance.compute(mc.level, r.nodes(), r.closed());
+                previewCurve = CurveFitter.fit(r.nodes(), r.closed(), room.tight(), room.lowHeadroom());
             } catch (RuntimeException ignored) {
                 previewCurve = null;
             }

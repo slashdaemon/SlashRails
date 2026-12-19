@@ -1,6 +1,5 @@
 package com.slashrails.run;
 
-import com.slashrails.core.Dir;
 import com.slashrails.core.RailNode;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -58,8 +57,8 @@ public final class SmoothRunRegistry extends RunStore {
         return Collections.unmodifiableCollection(runs.values());
     }
 
-    public SmoothRun add(java.util.List<RailNode> nodes, boolean closed, boolean[] tight) {
-        SmoothRun run = new SmoothRun(nextId++, nodes, closed, tight);
+    public SmoothRun add(java.util.List<RailNode> nodes, boolean closed, Clearance.Result clearance) {
+        SmoothRun run = new SmoothRun(nextId++, nodes, closed, clearance.tight(), clearance.lowHeadroom());
         put(run);
         setDirty();
         return run;
@@ -81,29 +80,35 @@ public final class SmoothRunRegistry extends RunStore {
     @Override
     CompoundTag writeTag(CompoundTag tag) {
         tag.putInt("NextId", nextId);
-        ListTag list = new ListTag();
+        // Runs with an ascending rail go in their own list: 0.3.x reads only "Runs", so a downgraded
+        // jar keeps the flat runs and never sees a sloped run it would misread as flat.
+        ListTag flat = new ListTag();
+        ListTag sloped = new ListTag();
         for (SmoothRun run : runs.values()) {
-            list.add(writeRun(run));
+            (run.sloped() ? sloped : flat).add(writeRun(run));
         }
-        tag.put("Runs", list);
+        tag.put("Runs", flat);
+        if (!sloped.isEmpty()) tag.put("SlopeRuns", sloped);
         return tag;
     }
 
     static SmoothRunRegistry readTag(CompoundTag tag) {
         SmoothRunRegistry r = new SmoothRunRegistry();
         r.nextId = Math.max(1, Nbt.getInt(tag, "NextId"));
-        ListTag list = Nbt.getCompoundList(tag, "Runs");
-        for (int i = 0; i < list.size(); i++) {
-            SmoothRun run = readRun(Nbt.compoundAt(list, i));
-            if (run != null) {
-                r.put(run);
-                r.nextId = Math.max(r.nextId, run.id() + 1);
+        for (String key : new String[]{"Runs", "SlopeRuns"}) {
+            ListTag list = Nbt.getCompoundList(tag, key);
+            for (int i = 0; i < list.size(); i++) {
+                SmoothRun run = readRun(Nbt.compoundAt(list, i));
+                if (run != null) {
+                    r.put(run);
+                    r.nextId = Math.max(r.nextId, run.id() + 1);
+                }
             }
         }
         return r;
     }
 
-    /** Rails are stored as packed positions plus one byte each: exits (a*4 + b), and 16 if tight. */
+    /** Rails are stored as packed positions plus one byte each ({@link SmoothRun#railByte}). */
     static CompoundTag writeRun(SmoothRun run) {
         CompoundTag t = new CompoundTag();
         t.putInt("Id", run.id());
@@ -111,9 +116,8 @@ public final class SmoothRunRegistry extends RunStore {
         long[] pos = new long[run.size()];
         byte[] exits = new byte[run.size()];
         for (int i = 0; i < run.size(); i++) {
-            RailNode n = run.nodes().get(i);
             pos[i] = run.rail(i).asLong();
-            exits[i] = (byte) (n.a().ordinal() * 4 + n.b().ordinal() + (run.tight(i) ? 16 : 0));
+            exits[i] = (byte) run.railByte(i);
         }
         t.putLongArray("Rails", pos);
         t.putByteArray("Exits", exits);
@@ -127,14 +131,15 @@ public final class SmoothRunRegistry extends RunStore {
         if (pos.length == 0 || pos.length != exits.length) return null;
         java.util.List<RailNode> nodes = new ArrayList<>(pos.length);
         boolean[] tight = new boolean[pos.length];
-        Dir[] dirs = Dir.values();
-        for (int i = 0; i < pos.length; i++) {
-            BlockPos p = BlockPos.of(pos[i]);
-            nodes.add(new RailNode(p.getX(), p.getY(), p.getZ(), dirs[(exits[i] >> 2) & 3], dirs[exits[i] & 3]));
-            tight[i] = (exits[i] & 16) != 0;
-        }
+        boolean[] low = new boolean[pos.length];
         try {
-            return new SmoothRun(Nbt.getInt(t, "Id"), nodes, Nbt.getBoolean(t, "Closed"), tight);
+            for (int i = 0; i < pos.length; i++) {
+                int e = exits[i] & 0xFF;
+                nodes.add(SmoothRun.node(BlockPos.of(pos[i]), e));
+                tight[i] = (e & 16) != 0;
+                low[i] = (e & 128) != 0;
+            }
+            return new SmoothRun(Nbt.getInt(t, "Id"), nodes, Nbt.getBoolean(t, "Closed"), tight, low);
         } catch (IllegalArgumentException e) {
             return null;
         }

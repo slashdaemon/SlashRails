@@ -5,8 +5,11 @@ import com.slashrails.net.RemoveRunPayload;
 import com.slashrails.net.RunsPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.RailShape;
 
 import java.nio.file.Path;
 
@@ -25,6 +28,14 @@ public interface Platform {
 
     /** Loader hook fired as a cart passes over a rail (NeoForge {@code onMinecartPass}; no-op on Fabric). */
     void onMinecartPass(BlockState rail, Level level, BlockPos pos, AbstractMinecart cart);
+
+    /**
+     * The shape of the rail block {@code state} as the loader's cart physics read it. Fabric: the
+     * shape property. Forge and NeoForge: {@code getRailDirection}, which modded rails may override.
+     */
+    default RailShape railShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return state.getValue(((BaseRailBlock) state.getBlock()).getShapeProperty());
+    }
 
     /** Whether this build can serve clients without SlashRails (server-only builds, via Polymer). */
     default boolean supportsVanillaClients() {
