@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.0 — 2026-12-19
+
+Slope smoothing (`docs/PLAN-slopes.md`). Flat runs are unchanged, bit for bit (`GoldenCurves`).
+
+- Runs continue through ascending rails (`RailNode.rise`, rise-aware `RunDetector` walk; modded
+  rail shapes via `getRailDirection` on Forge/NeoForge). Server key `smoothSlopes` (default true);
+  off, runs stop at slopes and clicking a ramp says so.
+- The fitter adds a height profile: a Whittaker pass over plan arc length, bounded below by the
+  floor of every rail within half a cart length and above by vanilla height + 0.5 (+ 0.2 under low
+  headroom), evaluated as a monotone cubic. `SmoothCurve` gains `gradeAt` and `tangent3At`;
+  `tangentAt` stays horizontal.
+- Ramps inside plan curves (diagonal climbs, spirals) are fitted freely in plan. On sloped runs a
+  cart box swept along the fitted curve every 0.25 blocks replaces the 3x3 side check; rails where
+  it hits, and their neighbours, become tight, up to three refits. 3D projection keeps a helix's
+  laps apart.
+- `CurveRide` mirrors vanilla slope physics on the curve: signed speed, slope slide (Forge/NeoForge
+  `getSlopeAdjustment` where the hook exists), energy term, roll-back, sloped open ends, a vertical
+  bound on the offset check; rail effects come from the rail under the cart before the move.
+- Client: `CartPose` looks up slots at y±1 and extends sloped ends along the 3D tangent, so the cart
+  pitches with the curve.
+- Wire and saves: the per-rail byte gains rise and low-headroom bits; sloped runs save to
+  `SlopeRuns` (0.3.1 ignores them). Protocol bumped (Fabric `runs2`/`remove_run2`, Forge/NeoForge
+  "2"), so a 0.3 client is refused with the install message; the snapshot carries `smoothSlopes`
+  for the tool preview.
+- Self-test: hill, roll-back, valley, booster ramp, detector on a ramp, 1-high tunnel, coaster
+  loop, furnace cart, ridden backwards, toggle-off entry, diagonal climb, two-lap helix, S-curve
+  with a ramp; pitch-per-tick and speed-parity criteria. `testtrack hill|valley|climb|helix|rampcurve`.
+- Testkit: `downgrade` (0.3.1 on a world with sloped runs) and `review` (shareable visual video).
+
 ## 0.3.1 — 2026-11-18
 
 Fixes from the CityWorld author's report (CityWorld smooths its subway bends through SlashRails).

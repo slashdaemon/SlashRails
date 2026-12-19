@@ -18,7 +18,7 @@ becomes one smooth curve: drawn smooth, and ridden smooth by ordinary vanilla mi
 1. Craft a **Track Smoother** (rail, iron ingot, stick — diagonal, stick at the bottom left) or
    take one from the Tools & Utilities creative tab.
 2. Hold it and look at a rail. A green line previews the curve it would make.
-3. Use it on the rail. The connected run of flat rails becomes a smooth curve.
+3. Use it on the rail. The connected run of rails becomes a smooth curve, over hills and valleys too.
 4. Use it again on a smoothed rail to turn the run back into vanilla rails.
 
 Build the curve you want with ordinary rails first — a gentle staircase for a gentle curve.
@@ -55,7 +55,8 @@ makes in a single tick.
   - MinecraftForge 1.20.1 — the same jar also runs on NeoForge 1.20.1.
 - Works with Sodium (tested 0.6.13) and Iris shaders (tested 1.8.8 on Fabric), on 1.21.1.
 - Needed on **both** the server and every client.
-- Flat track only for now: a run stops where the track goes up or down a slope.
+- Runs continue over ramps: crests and valleys are rounded, and diagonal climbs and spirals become
+  one curve. Carts slow uphill, speed up downhill and roll back as on vanilla rails.
 - A single sharp 90° corner can only be rounded a little — it stays a tight turn.
 - Tested with ridden minecarts, hopper carts and furnace minecarts.
 - With Minecraft's experimental minecart physics turned on (1.21.2+ "Minecart Improvements"), carts
@@ -76,6 +77,7 @@ makes in a single tick.
 | `opOnlyTool` | server | false | Only operators may use the Track Smoother |
 | `toolPreview` | client | true | Show the green preview line while holding the tool |
 | `debugOverlay` | client | false | Draw every smoothed run's centre line |
+| `smoothSlopes` | server | true | Smooth runs over ramps; `false` stops runs at slopes, as before 0.4.0 |
 | `cartLengths` | client | Choo Choo carts | Body length (blocks) of long modded carts, as `id=length;…`: listed carts sit on curves like two-bogie vehicles |
 
 Operators also get `/slashrails list`, `/slashrails testtrack …` and `/slashrails selftest`.

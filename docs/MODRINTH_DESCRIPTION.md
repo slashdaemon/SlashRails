@@ -9,6 +9,7 @@ Other fixes tackle one half. Resource packs make 45° runs *look* straight, but 
 - **Looks smooth.** The staircase is drawn as one continuous curve, with each rail's own texture.
 - **Rides smooth.** Vanilla minecarts follow the curve instead of the zigzag.
 - **Any gentle angle**, not just 45°. A 1:2, 1:3, 1:8 staircase, a wide arc, an S-bend or a full loop all smooth.
+- **Hills and spirals too.** Runs carry on up and down ramps: the top of a hill and the bottom of a valley are rounded, and a staircase that climbs as it turns, or a spiral, becomes one curve that turns and climbs at once.
 - **No new blocks, no special carts, no experimental toggles.** Your rails stay vanilla rails. Remove the mod and the world is exactly as you built it.
 - **Minecraft 1.20.1 to 26.3** — Fabric on every version, plus NeoForge and Forge (see Compatibility).
 
@@ -20,7 +21,7 @@ Other fixes tackle one half. Resource packs make 45° runs *look* straight, but 
 
 1. Craft a **Track Smoother**: rail, iron ingot and stick on a diagonal, with the stick at the bottom left. It's also in the Tools & Utilities creative tab.
 2. Hold it and look at a rail. A green line previews the curve it would make.
-3. Use it on the rail. The whole connected run of flat rails becomes one smooth curve.
+3. Use it on the rail. The whole connected run of rails, hills included, becomes one smooth curve.
 4. Use it again on a smoothed rail to turn the run back into vanilla rails.
 
 Lay the route with ordinary rails first — a gentle staircase for a gentle curve. SlashRails follows what you built; it doesn't invent a new route. Already have a zigzag railway? Walk up to it and smooth it.
@@ -32,6 +33,7 @@ Lay the route with ordinary rails first — a gentle staircase for a gentle curv
 - **The rails are real vanilla rails.** Powered, detector and activator rails inside a smoothed run keep working. Remove the mod and your world is exactly as you built it.
 - **The carts are ordinary minecarts.** No special cart, nothing extra to craft. Vanilla speed, friction, powered-rail boost and braking all apply along the curve.
 - **Tight spots stay safe.** Where blocks sit right beside the track (a tunnel, a wall, a lamp), the curve keeps to the vanilla line so carts don't scrape.
+- **Carts climb like vanilla carts.** They slow going up, speed up coming down, and roll back if they can't make a hill.
 - **Breaking any rail in a smoothed run** turns that run back into vanilla rails.
 - **Loops work.** A closed circle of rails smooths into one continuous loop.
 - **Saved with the world** and synced to every player on the server.
@@ -88,6 +90,7 @@ The 26.2 Fabric file also works on a server whose players don't have SlashRails:
 | `opOnlyTool` | server | false | Only operators can use the Track Smoother |
 | `toolPreview` | client | true | Show the green preview line while holding the tool |
 | `debugOverlay` | client | false | Draw every smoothed run's centre line |
+| `smoothSlopes` | server | true | Smooth runs over ramps; `false` stops runs at slopes, as before 0.4.0 |
 | `allowVanillaClients` | server | true | 26.2 Fabric only: let players without SlashRails join |
 | `cartSyncTicks` | server | 1 | 26.2 Fabric only: how often carts on curves send their position to players without the mod, in ticks (3 = vanilla) |
 
@@ -102,7 +105,6 @@ The 26.2 Fabric file also works on a server whose players don't have SlashRails:
 
 ## Known limitations
 
-- **Flat track only for now.** A run stops where the track goes up or down a slope.
 - **A single sharp 90° corner** can only be rounded a little — it stays a tight turn.
 - **Self-driving modded trains** (Choo Choo's locomotives, for example) are drawn on the curve, facing along it, while their own physics run on the rails underneath. Long carts sit like two-bogie carriages; set their length in `cartLengths` in `config/slashrails.properties` if a mod's carts aren't listed.
 - **Players without SlashRails** on a 26.2 Fabric server-only setup see self-driving modded carts on the original rail line.
