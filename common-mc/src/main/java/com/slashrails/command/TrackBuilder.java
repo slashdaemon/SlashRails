@@ -38,8 +38,8 @@ final class TrackBuilder {
      * @param noPower        no powered rail near the start
      * @param boostRamp      every ascending rail is a powered rail on a redstone block
      * @param detectorOnRamp the detector rail is the middle ascending rail instead of near the end
-     * @param ceiling        a roof right over the vanilla cart's top: y+1 over flat rails, y+2 over
-     *                       ascending ones and the two rails either side of them (a 1-high tunnel)
+     * @param ceiling        a 1-high tunnel: each rail's roof a block over the highest rail top (a
+     *                       ramp's high end) among it and its two neighbours
      * @param loopBoost      a closed loop gets a powered rail on its second rail
      */
     record Options(boolean trench, boolean ramp, boolean noPower, boolean boostRamp, boolean detectorOnRamp,
@@ -137,14 +137,18 @@ final class TrackBuilder {
         if (o.ceiling()) {
             for (int i = 0; i < nodes.size(); i++) {
                 RailNode n = nodes.get(i);
-                // A vanilla cart lifts its body over the rails around a ramp's ends (its position is
-                // pushed up a block as it leaves a ramp): the roof sits a block higher there, as a
-                // vanilla cart needs to get through.
-                boolean nearRamp = false;
-                for (int k = Math.max(0, i - 2); k <= Math.min(nodes.size() - 1, i + 2); k++) {
-                    nearRamp |= nodes.get(k).ascending();
+                // A vanilla cart on a ramp moves a block up (at the ramp's high end) and only then
+                // drops onto the next rail down, so the roof over a rail must clear its neighbours'
+                // tops too.
+                int top = Integer.MIN_VALUE;
+                for (int k = i - 1; k <= i + 1; k++) {
+                    if ((k < 0 || k >= nodes.size()) && !closed) {
+                        continue;
+                    }
+                    RailNode m = nodes.get(Math.floorMod(k, nodes.size()));
+                    top = Math.max(top, m.y() + (m.ascending() ? 1 : 0));
                 }
-                BlockPos roof = new BlockPos(n.x(), n.y() + (nearRamp ? 2 : 1), n.z());
+                BlockPos roof = new BlockPos(n.x(), top + 1, n.z());
                 level.setBlock(roof, Blocks.STONE_BRICKS.defaultBlockState(), flags);
             }
         }

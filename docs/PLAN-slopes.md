@@ -449,10 +449,11 @@ the toggle. Criteria: pitch change per tick at most 12 degrees (20 in the tunnel
 reaches the end, the smoothed ride does, at a speed within max(0.05, 15%) of vanilla's (loops: it
 laps, since vanilla's zigzag corners gain speed); where vanilla rolls back or stops, so does the
 smoothed ride. Direction reversals reset the turn and pitch baselines. Every case prints end
-speeds, and collision stops with where the cart ended. Notes: a vanilla cart can't climb out of a
-1-high tunnel with the roof right over the ramp's ends (it lifts a block leaving a ramp), so the
-fixture's roof is 2 high within two rails of a ramp; that case is still weak (vanilla stops in it,
-so it only checks the smoothed ride stops too) and is revisited in S8. First run, 1.21.1 Fabric:
+speeds, and collision stops with where the cart ended. Note: a vanilla cart on a ramp moves a
+block up (at the ramp's high end) before it drops onto the next rail down, so a 1-high tunnel's roof
+must clear the rail tops on either side too: the fixture's roof is a block over the highest rail top
+among a rail and its two neighbours. (A first roof, 2 high near ramps, still stopped vanilla mid-ramp,
+so the case only checked that both stopped; fixed in S8, and now both reach the end, 0.458 vs 0.457.) First run, 1.21.1 Fabric:
 max pitch change 4-12 degrees a tick (vanilla 26-44).
 
 ### S8 — All bands
